@@ -80,8 +80,8 @@ jobs:
         run: |
           VER=$(sed -nE 's/^[[:space:]]*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' app/build.gradle.kts)
           mkdir -p apk
-          cp app/build/outputs/apk/tv/release/app-tv-release.apk        "apk/lanxing-tv-${VER}-tv.apk"
-          cp app/build/outputs/apk/mobile/release/app-mobile-release.apk "apk/lanxing-tv-${VER}-mobile.apk"
+          cp app/build/outputs/apk/tv/release/app-tv-release.apk        "apk/qimu-${VER}-tv.apk"
+          cp app/build/outputs/apk/mobile/release/app-mobile-release.apk "apk/qimu-${VER}-mobile.apk"
           ls -lh apk/
 
       - name: Commit APKs
