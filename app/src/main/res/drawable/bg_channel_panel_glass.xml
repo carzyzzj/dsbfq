@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 毛玻璃（磨砂玻璃）面板底色：半透明冷色玻璃 + 顶部高光 + 细描边 -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="#B30B111C" />
+            <corners
+                android:topRightRadius="18dp"
+                android:bottomRightRadius="18dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="#CC121A28"
+                android:centerColor="#9E0D1420"
+                android:endColor="#BF0A0F19"
+                android:type="linear" />
+            <corners
+                android:topRightRadius="18dp"
+                android:bottomRightRadius="18dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="#33FFFFFF"
+                android:centerColor="#0DFFFFFF"
+                android:endColor="#00000000"
+                android:type="linear" />
+            <corners
+                android:topRightRadius="18dp"
+                android:bottomRightRadius="18dp" />
+        </shape>
+    </item>
+    <item>
+        <shape android:shape="rectangle">
+            <stroke android:width="1dp" android:color="#40FFFFFF" />
+            <corners
+                android:topRightRadius="18dp"
+                android:bottomRightRadius="18dp" />
+        </shape>
+    </item>
+</layer-list>

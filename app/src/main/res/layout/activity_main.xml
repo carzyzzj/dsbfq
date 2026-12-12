@@ -1,0 +1,1599 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg_dark">
+
+    <!-- ===== 全屏视频画面（Media3 ExoPlayer 内核） ===== -->
+    <androidx.media3.ui.PlayerView
+        android:id="@+id/playerView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:focusable="false"
+        app:use_controller="false"
+        app:surface_type="surface_view"
+        app:resize_mode="fit" />
+
+    <!-- ===== 顶部：当前频道信息（覆盖层） ===== -->
+    <LinearLayout
+        android:id="@+id/nowPlayingBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:orientation="vertical"
+        android:background="@drawable/bg_top_gradient"
+        android:paddingLeft="20dp"
+        android:paddingRight="20dp"
+        android:paddingTop="10dp"
+        android:paddingBottom="8dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <TextView
+                android:id="@+id/tvChannelName"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:textColor="@color/text_primary"
+                android:textSize="18sp"
+                android:textStyle="bold"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:shadowColor="#CC000000"
+                android:shadowRadius="3"
+                android:shadowDx="1"
+                android:shadowDy="1"
+                android:text="@string/no_channels" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvEpgNow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp"
+            android:singleLine="true"
+            android:ellipsize="marquee"
+            android:marqueeRepeatLimit="marquee_forever"
+            android:scrollHorizontally="true"
+            android:shadowColor="#CC000000"
+            android:shadowRadius="2.5"
+            android:shadowDx="1"
+            android:shadowDy="1"
+            android:text="@string/no_epg" />
+
+        <!-- EPG 当前节目进度条（细线） -->
+        <ProgressBar
+            android:id="@+id/epgProgressBar"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="2dp"
+            android:layout_marginTop="4dp"
+            android:max="100"
+            android:progress="0"
+            android:progressDrawable="@drawable/bg_epg_progress"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <!-- ===== 右下角常驻：时间 + 网速（同一行，设置里开启后一直显示） ===== -->
+    <LinearLayout
+        android:id="@+id/statusOverlay"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|right"
+        android:orientation="horizontal"
+        android:gravity="center_vertical|end"
+        android:layout_marginRight="22dp"
+        android:layout_marginBottom="18dp"
+        android:paddingLeft="6dp"
+        android:paddingRight="6dp"
+        android:paddingTop="2dp"
+        android:paddingBottom="2dp">
+
+        <TextView
+            android:id="@+id/tvClock"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="end"
+            android:maxLines="1"
+            android:textSize="15sp"
+            android:textColor="#FFFFFF"
+            android:shadowColor="#CC000000"
+            android:shadowRadius="4"
+            android:shadowDx="1"
+            android:shadowDy="1"
+            android:text="" />
+
+        <TextView
+            android:id="@+id/tvSpeed"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="12dp"
+            android:gravity="end"
+            android:maxLines="1"
+            android:textSize="15sp"
+            android:textColor="#FFFFFF"
+            android:shadowColor="#CC000000"
+            android:shadowRadius="4"
+            android:shadowDx="1"
+            android:shadowDy="1"
+            android:text="" />
+    </LinearLayout>
+
+    <!-- ===== 左侧：频道列表悬浮层（OK 唤出，默认隐藏） ===== -->
+    <LinearLayout
+        android:id="@+id/channelPanel"
+        android:layout_width="400dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="left"
+        android:orientation="vertical"
+        android:background="@drawable/bg_channel_panel_glass"
+        android:visibility="gone">
+
+        <!-- 直播源快速切换条（OK 切换） -->
+        <TextView
+            android:id="@+id/tvSourceBar"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:gravity="center_vertical"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:background="#1FFFFFFF"
+            android:focusable="true"
+            android:clickable="true"
+            android:textColor="@color/accent_soft"
+            android:textSize="14sp"
+            android:singleLine="true"
+            android:ellipsize="end"
+            android:text="" />
+
+        <!-- 工具条：搜索 + 收藏 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:padding="8dp">
+
+            <EditText
+                android:id="@+id/searchInput"
+                android:layout_width="0dp"
+                android:layout_height="36dp"
+                android:layout_weight="1"
+                android:hint="@string/search_hint"
+                android:singleLine="true"
+                android:background="@drawable/bg_search"
+                android:paddingLeft="14dp"
+                android:paddingRight="14dp"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:shadowColor="#99000000"
+                android:shadowRadius="3"
+                android:textColorHint="@color/text_secondary"
+                android:textSize="15sp"
+                android:imeOptions="actionSearch"
+                android:inputType="text" />
+
+            <!-- 收藏/取消收藏：对当前焦点（或正在播放）的频道生效 -->
+            <ImageButton
+                android:id="@+id/btnFavoriteFocused"
+                android:layout_width="38dp"
+                android:layout_height="38dp"
+                android:contentDescription="@string/favorite_toggle"
+                android:background="@drawable/bg_control"
+                android:src="@drawable/ic_star"
+                android:padding="10dp"
+                android:scaleType="centerInside" />
+
+            <!-- 只看收藏：切换列表筛选（文字按钮，和左边的收藏操作区分开） -->
+            <TextView
+                android:id="@+id/btnFavorites"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:layout_marginLeft="6dp"
+                android:background="@drawable/bg_chip"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:minWidth="52dp"
+                android:paddingLeft="8dp"
+                android:paddingRight="8dp"
+                android:text="@string/favorites_only"
+                android:textColor="@color/text_secondary"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <!-- 常驻设置入口：遥控器没有 MENU 键时也能进设置 -->
+            <TextView
+                android:id="@+id/btnPanelSettings"
+                android:layout_width="wrap_content"
+                android:layout_height="38dp"
+                android:layout_marginLeft="6dp"
+                android:background="@drawable/bg_chip"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:minWidth="52dp"
+                android:paddingLeft="8dp"
+                android:paddingRight="8dp"
+                android:text="@string/settings"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:paddingBottom="8dp"
+            android:text="@string/channel_list"
+            android:textColor="@color/text_secondary"
+            android:textSize="13sp" />
+
+        <!-- 节目收藏：固定在频道子列表最上面 -->
+        <LinearLayout
+            android:id="@+id/programFavBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingLeft="16dp"
+            android:paddingRight="16dp"
+            android:paddingBottom="6dp"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tvProgramFavTitle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="⭐ 节目收藏"
+                android:textColor="@color/accent_soft"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:paddingBottom="4dp" />
+
+            <LinearLayout
+                android:id="@+id/llProgramFavs"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+
+            <!-- 左侧：分组列表 -->
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/groupList"
+                android:layout_width="112dp"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_group_column_glass"
+                android:clipToPadding="false" />
+
+            <!-- 中间：频道列表 -->
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/channelList"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:clipToPadding="false"
+                android:paddingBottom="8dp" />
+
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- ===== 右侧：设置悬浮层（菜单键唤出：左侧导航 + 右侧详情） ===== -->
+    <LinearLayout
+        android:id="@+id/settingsPanel"
+        android:layout_width="640dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="right"
+        android:orientation="vertical"
+        android:background="@drawable/bg_settings_panel"
+        android:visibility="gone">
+
+        <!-- 标题栏 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingLeft="20dp"
+            android:paddingRight="20dp"
+            android:paddingTop="16dp"
+            android:paddingBottom="12dp">
+
+            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="@string/settings" android:textColor="#FFFFFF" android:textStyle="bold" android:shadowColor="#99000000" android:shadowRadius="3" android:textSize="22sp" />
+
+            <Button
+                android:id="@+id/btnCloseSettings"
+                android:layout_width="72dp"
+                android:layout_height="42dp"
+                android:text="@string/close"
+                android:textSize="14sp"
+                android:backgroundTint="@color/bg_item"
+                android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:shadowColor="#99000000"
+                android:shadowRadius="3" />
+        </LinearLayout>
+
+        <!-- 本机网络信息：本机 IP + 后台管理器地址 -->
+        <TextView
+            android:id="@+id/tvLanInfo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingLeft="20dp"
+            android:paddingRight="20dp"
+            android:paddingBottom="10dp"
+            android:focusable="true"
+            android:clickable="true"
+            android:text="本机 IP：获取中…"
+            android:textColor="#8FA0BC"
+            android:textSize="13sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="horizontal">
+
+            <!-- 左侧导航列（可滚动：低分辨率盒子上也能到达最下面的「关于/退出」） -->
+            <ScrollView
+                android:id="@+id/settingsNavScroll"
+                android:layout_width="160dp"
+                android:layout_height="match_parent"
+                android:background="@color/bg_item"
+                android:fillViewport="true"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingTop="6dp"
+                    android:paddingBottom="6dp">
+
+                <TextView
+                    android:id="@+id/navLineup"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="20dp"
+                    android:focusable="true"
+                    android:clickable="true"
+                    android:background="@drawable/bg_nav_item"
+                    android:text="📺 直播源"
+                    android:textColor="#CCCCCC"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/navEpg"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="20dp"
+                    android:focusable="true"
+                    android:clickable="true"
+                    android:background="@drawable/bg_nav_item"
+                    android:text="📅 节目单"
+                    android:textColor="#CCCCCC"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/navRatio"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="20dp"
+                    android:focusable="true"
+                    android:clickable="true"
+                    android:background="@drawable/bg_nav_item"
+                    android:text="🔲 画面比例"
+                    android:textColor="#CCCCCC"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/navDecoder"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="20dp"
+                    android:focusable="true"
+                    android:clickable="true"
+                    android:background="@drawable/bg_nav_item"
+                    android:text="🎬 解码器"
+                    android:textColor="#CCCCCC"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/navTimeout"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="20dp"
+                    android:focusable="true"
+                    android:clickable="true"
+                    android:background="@drawable/bg_nav_item"
+                    android:text="⏱️ 超时换源"
+                    android:textColor="#CCCCCC"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/navPrefs"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="20dp"
+                    android:focusable="true"
+                    android:clickable="true"
+                    android:background="@drawable/bg_nav_item"
+                    android:text="⚙️ 偏好设置"
+                    android:textColor="#CCCCCC"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/navUpdate"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="20dp"
+                    android:focusable="true"
+                    android:clickable="true"
+                    android:background="@drawable/bg_nav_item"
+                    android:text="🌐 网络与代理"
+                    android:textColor="#CCCCCC"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/navDebug"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="20dp"
+                    android:focusable="true"
+                    android:clickable="true"
+                    android:background="@drawable/bg_nav_item"
+                    android:text="🐛 调试设置"
+                    android:textColor="#CCCCCC"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/navBackup"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="20dp"
+                    android:focusable="true"
+                    android:clickable="true"
+                    android:background="@drawable/bg_nav_item"
+                    android:text="💾 备份恢复"
+                    android:textColor="#CCCCCC"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/navAbout"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="20dp"
+                    android:focusable="true"
+                    android:clickable="true"
+                    android:background="@drawable/bg_nav_item"
+                    android:text="ℹ️ 关于"
+                    android:textColor="#CCCCCC"
+                    android:textSize="16sp" />
+
+                <TextView
+                    android:id="@+id/navExit"
+                    android:layout_width="match_parent"
+                    android:layout_height="52dp"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="20dp"
+                    android:focusable="true"
+                    android:clickable="true"
+                    android:background="@drawable/bg_nav_item"
+                    android:text="🚪 退出"
+                    android:textColor="#CCCCCC"
+                    android:textSize="16sp" />
+                </LinearLayout>
+            </ScrollView>
+
+            <!-- 右侧内容区（各分区按导航切换显示） -->
+            <ScrollView
+                android:id="@+id/settingsScroll"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:fillViewport="true">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:paddingLeft="20dp"
+                    android:paddingRight="20dp"
+                    android:paddingTop="14dp"
+                    android:paddingBottom="24dp">
+
+                    <!-- ===== 分区：直播源 ===== -->
+                    <LinearLayout
+                        android:id="@+id/sectionLineup"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical" android:background="@drawable/bg_settings_card" android:padding="14dp">
+
+                        <!-- 当前直播源（点击切换下一个源） -->
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="当前直播源"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/tvCurrentSource"
+                            android:layout_width="match_parent"
+                            android:layout_height="46dp"
+                            android:layout_marginTop="6dp"
+                            android:background="@drawable/bg_search"
+                            android:gravity="center_vertical"
+                            android:paddingLeft="14dp"
+                            android:paddingRight="14dp"
+                            android:textColor="#FFFFFF"
+                            android:textSize="13sp"
+                            android:singleLine="true"
+                            android:ellipsize="middle"
+                            android:focusable="true"
+                            android:clickable="true"
+                            android:text="" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="4dp"
+                            android:text="按 OK 切换到下一个源"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12sp" />
+
+                        <!-- 源列表 + 一键测速 -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="18dp"
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="直播源列表（OK切换，长按删除）"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="14sp" />
+
+                            <Button
+                                android:id="@+id/btnCheckAllSources"
+                                android:layout_width="wrap_content"
+                                android:layout_height="36dp"
+                                android:text="一键测速"
+                                android:textSize="12sp"
+                                android:backgroundTint="@color/accent"
+                                android:textColor="#FFFFFF" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/sourceListContainer"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:orientation="vertical" />
+
+                        <!-- 自动优选开关 -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="18dp"
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical"
+                            android:background="@drawable/bg_search"
+                            android:padding="12dp">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="自动优选最快源"
+                                android:textColor="#FFFFFF"
+                                android:textSize="14sp" />
+
+                            <TextView
+                                android:id="@+id/tvAutoSelectFastest"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="关"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="14sp"
+                                android:focusable="true"
+                                android:clickable="true"
+                                android:padding="8dp" />
+                        </LinearLayout>
+
+                        <!-- 刷新当前源（立即重新下载最新列表） -->
+                        <Button
+                            android:id="@+id/btnRefreshSource"
+                            android:layout_width="match_parent"
+                            android:layout_height="46dp"
+                            android:layout_marginTop="18dp"
+                            android:text="刷新当前源（立即更新列表）"
+                            android:textSize="14sp"
+                            android:backgroundTint="@color/bg_item"
+                            android:textColor="#FFFFFF"
+                            android:focusable="true"
+                            android:clickable="true" />
+
+                        <!-- 添加直播源（弹窗输入） -->
+                        <Button
+                            android:id="@+id/btnAddSource"
+                            android:layout_width="match_parent"
+                            android:layout_height="46dp"
+                            android:layout_marginTop="18dp"
+                            android:text="添加直播源（URL）"
+                            android:textSize="14sp"
+                            android:backgroundTint="@color/bg_item"
+                            android:textColor="#FFFFFF"
+                            android:focusable="true"
+                            android:clickable="true" />
+
+                        <!-- 导入本地文件 -->
+                        <Button
+                            android:id="@+id/btnImportFile"
+                            android:layout_width="match_parent"
+                            android:layout_height="46dp"
+                            android:layout_marginTop="8dp"
+                            android:text="导入本地 M3U/TXT 文件"
+                            android:textSize="14sp"
+                            android:backgroundTint="@color/bg_item"
+                            android:textColor="#FFFFFF" />
+
+                        <!-- 手机扫码管理 -->
+                        <Button
+                            android:id="@+id/btnScanManage"
+                            android:layout_width="match_parent"
+                            android:layout_height="46dp"
+                            android:layout_marginTop="8dp"
+                            android:text="手机扫码管理（局域网）"
+                            android:textSize="14sp"
+                            android:backgroundTint="@color/bg_item"
+                            android:textColor="#FFFFFF" />
+                    </LinearLayout>
+
+                    <!-- ===== 分区：节目单（EPG） ===== -->
+                    <LinearLayout
+                        android:id="@+id/sectionEpg"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone" android:background="@drawable/bg_settings_card" android:padding="14dp">
+
+                        <!-- 节目单地址（弹窗输入） -->
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="节目单地址（EPG，可选）"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/tvEpgUrl"
+                            android:layout_width="match_parent"
+                            android:layout_height="46dp"
+                            android:layout_marginTop="6dp"
+                            android:background="@drawable/bg_search"
+                            android:gravity="center_vertical"
+                            android:paddingLeft="14dp"
+                            android:paddingRight="14dp"
+                            android:textColor="#FFFFFF"
+                            android:textSize="13sp"
+                            android:singleLine="true"
+                            android:ellipsize="middle"
+                            android:focusable="true"
+                            android:clickable="true"
+                            android:text="未设置（按 OK 输入）" />
+
+                        <!-- 启用开关 -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="18dp"
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical"
+                            android:background="@drawable/bg_search"
+                            android:padding="12dp">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="显示节目信息"
+                                android:textColor="#FFFFFF"
+                                android:textSize="14sp" />
+
+                            <TextView
+                                android:id="@+id/tvEpgEnabled"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:text="开"
+                                android:textColor="@color/text_secondary"
+                                android:textSize="14sp"
+                                android:focusable="true"
+                                android:clickable="true"
+                                android:padding="8dp" />
+                        </LinearLayout>
+
+                        <!-- 刷新频率 -->
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="18dp"
+                            android:text="刷新频率"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="14sp" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="6dp"
+                            android:orientation="horizontal">
+
+                            <TextView
+                                android:id="@+id/epgRefresh1h"
+                                android:layout_width="0dp"
+                                android:layout_height="40dp"
+                                android:layout_weight="1"
+                                android:gravity="center"
+                                android:text="每小时"
+                                android:textColor="#CCCCCC"
+                                android:textSize="14sp"
+                                android:focusable="true"
+                                android:clickable="true"
+                                android:background="@drawable/bg_search" />
+
+                            <TextView
+                                android:id="@+id/epgRefresh2h"
+                                android:layout_width="0dp"
+                                android:layout_height="40dp"
+                                android:layout_marginLeft="8dp"
+                                android:layout_weight="1"
+                                android:gravity="center"
+                                android:text="每2小时"
+                                android:textColor="#CCCCCC"
+                                android:textSize="14sp"
+                                android:focusable="true"
+                                android:clickable="true"
+                                android:background="@drawable/bg_search" />
+
+                            <TextView
+                                android:id="@+id/epgRefreshDaily"
+                                android:layout_width="0dp"
+                                android:layout_height="40dp"
+                                android:layout_marginLeft="8dp"
+                                android:layout_weight="1"
+                                android:gravity="center"
+                                android:text="每天"
+                                android:textColor="#CCCCCC"
+                                android:textSize="14sp"
+                                android:focusable="true"
+                                android:clickable="true"
+                                android:background="@drawable/bg_search" />
+                        </LinearLayout>
+
+                        <!-- 清除缓存 -->
+                        <Button
+                            android:id="@+id/btnClearEpgCache"
+                            android:layout_width="match_parent"
+                            android:layout_height="46dp"
+                            android:layout_marginTop="18dp"
+                            android:text="清除节目单缓存"
+                            android:textSize="14sp"
+                            android:backgroundTint="@color/bg_item"
+                            android:textColor="#FFFFFF" />
+                    </LinearLayout>
+
+<!-- ===== 分区：画面比例（展开式，上下键选择） ===== -->
+                    <LinearLayout
+                        android:id="@+id/sectionRatio"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone" android:background="@drawable/bg_settings_card" android:padding="14dp">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/aspect_ratio"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/ratiofit"
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center_vertical"
+                            android:paddingStart="16dp"
+                            android:text="适应"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true" />
+                        <TextView
+                            android:id="@+id/ratio169"
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center_vertical"
+                            android:paddingStart="16dp"
+                            android:text="16:9"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true" />
+                        <TextView
+                            android:id="@+id/ratio43"
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center_vertical"
+                            android:paddingStart="16dp"
+                            android:text="4:3"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true" />
+                        <TextView
+                            android:id="@+id/ratiozoom"
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center_vertical"
+                            android:paddingStart="16dp"
+                            android:text="缩放"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true" />
+                        <TextView
+                            android:id="@+id/ratiofill"
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center_vertical"
+                            android:paddingStart="16dp"
+                            android:text="填充"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true" />
+                    </LinearLayout>
+
+                    <!-- ===== 分区：播放解码（展开式，上下键选择） ===== -->
+                    <LinearLayout
+                        android:id="@+id/sectionDecoder"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone" android:background="@drawable/bg_settings_card" android:padding="14dp">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/decoder_mode"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/decoderAuto"
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center_vertical"
+                            android:paddingStart="16dp"
+                            android:text="@string/decoder_auto"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true" />
+                        <TextView
+                            android:id="@+id/decoderHard"
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center_vertical"
+                            android:paddingStart="16dp"
+                            android:text="@string/decoder_hardware"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true" />
+                        <TextView
+                            android:id="@+id/decoderSoft"
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center_vertical"
+                            android:paddingStart="16dp"
+                            android:text="@string/decoder_software"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true" />
+                    </LinearLayout>
+
+                    <!-- ===== 分区：超时换源（展开式，上下键选择） ===== -->
+                    <LinearLayout
+                        android:id="@+id/sectionTimeout"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone" android:background="@drawable/bg_settings_card" android:padding="14dp">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/switch_timeout"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="14sp" />
+
+                        <TextView
+                            android:id="@+id/timeout5"
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center_vertical"
+                            android:paddingStart="16dp"
+                            android:text="5 秒"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true" />
+                        <TextView
+                            android:id="@+id/timeout10"
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center_vertical"
+                            android:paddingStart="16dp"
+                            android:text="10 秒"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true" />
+                        <TextView
+                            android:id="@+id/timeout15"
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center_vertical"
+                            android:paddingStart="16dp"
+                            android:text="15 秒"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true" />
+                        <TextView
+                            android:id="@+id/timeout20"
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center_vertical"
+                            android:paddingStart="16dp"
+                            android:text="20 秒"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true" />
+                        <TextView
+                            android:id="@+id/timeout25"
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center_vertical"
+                            android:paddingStart="16dp"
+                            android:text="25 秒"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true" />
+                        <TextView
+                            android:id="@+id/timeout30"
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center_vertical"
+                            android:paddingStart="16dp"
+                            android:text="30 秒"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true" />
+                        <TextView
+                            android:id="@+id/timeout60"
+                            android:layout_width="match_parent"
+                            android:layout_height="40dp"
+                            android:layout_marginTop="4dp"
+                            android:gravity="center_vertical"
+                            android:paddingStart="16dp"
+                            android:text="60 秒"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="@string/switch_timeout_hint"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12sp"
+                            android:lineSpacingExtra="2dp" />
+                    </LinearLayout>
+
+                    <!-- ===== 分区：偏好设置 ===== -->
+                    <LinearLayout
+                        android:id="@+id/sectionPrefs"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone" android:background="@drawable/bg_settings_card" android:padding="14dp">
+
+                        <CheckBox
+                            android:id="@+id/chkShowClock"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/pref_show_clock"
+                            android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:shadowColor="#99000000"
+                android:shadowRadius="3"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true"
+                            android:background="?attr/selectableItemBackground"
+                            android:padding="6dp" />
+
+                        <CheckBox
+                            android:id="@+id/chkRememberGroup"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="记住上次分组"
+                            android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:shadowColor="#99000000"
+                android:shadowRadius="3"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true"
+                            android:background="?attr/selectableItemBackground"
+                            android:padding="6dp" />
+
+                        <CheckBox
+                            android:id="@+id/chkShowSpeed"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/pref_show_speed"
+                            android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:shadowColor="#99000000"
+                android:shadowRadius="3"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true"
+            android:background="?attr/selectableItemBackground"
+                            android:padding="6dp" />
+
+                        <Button
+                            android:id="@+id/btnRestoreHidden"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="恢复全部隐藏（分组 / 频道）"
+                            android:textAllCaps="false"
+                            android:textColor="#FFFFFF"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:background="?attr/selectableItemBackground"
+                            android:padding="10dp" />
+
+                        <CheckBox
+                            android:id="@+id/chkReverseZap"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/pref_reverse_zap"
+                            android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:shadowColor="#99000000"
+                android:shadowRadius="3"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true"
+            android:background="?attr/selectableItemBackground"
+                            android:padding="6dp" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/pref_reverse_zap_hint"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12sp" />
+
+                        <CheckBox
+                            android:id="@+id/chkCrossCategory"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/pref_cross_category"
+                            android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:shadowColor="#99000000"
+                android:shadowRadius="3"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true"
+            android:background="?attr/selectableItemBackground"
+                            android:padding="6dp" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/pref_cross_category_hint"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12sp" />
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginTop="14dp"
+                            android:layout_marginBottom="14dp"
+                            android:background="@color/bg_item" />
+
+                        <CheckBox
+                            android:id="@+id/chkAutoResume"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/auto_resume"
+                            android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:shadowColor="#99000000"
+                android:shadowRadius="3"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true"
+            android:background="?attr/selectableItemBackground"
+                            android:padding="6dp" />
+
+                        <CheckBox
+                            android:id="@+id/chkAutoHide"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/auto_hide_overlay"
+                            android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:shadowColor="#99000000"
+                android:shadowRadius="3"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true"
+            android:background="?attr/selectableItemBackground"
+                            android:padding="6dp" />
+
+                        <TextView
+                            android:id="@+id/tvSleepTimer"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="定时关机：关闭"
+                            android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:shadowColor="#99000000"
+                android:shadowRadius="3"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true"
+                            android:background="?attr/selectableItemBackground"
+                            android:padding="6dp" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="点击切换：关闭 → 30分钟 → 60分钟 → 90分钟"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12sp" />
+
+                        <CheckBox
+                            android:id="@+id/chkAutoBoot"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="开机自启动"
+                            android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:shadowColor="#99000000"
+                android:shadowRadius="3"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true"
+                            android:background="?attr/selectableItemBackground"
+                            android:padding="6dp" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="盒子开机后自动启动栖木IPTV"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12sp" />
+
+                        <CheckBox
+                            android:id="@+id/chkWakeRefresh"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="唤醒自动刷新播放"
+                            android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:shadowColor="#99000000"
+                android:shadowRadius="3"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true"
+                            android:background="?attr/selectableItemBackground"
+                            android:padding="6dp" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="盒子息屏唤醒 / 长时间待机回来后，自动重新起播当前频道"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12sp" />
+
+                        <CheckBox
+                            android:id="@+id/chkAutoFailover"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:text="故障自动切换（线路→频道→直播源）"
+                            android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:shadowColor="#99000000"
+                android:shadowRadius="3"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true"
+                            android:background="?attr/selectableItemBackground"
+                            android:padding="6dp" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="频道线路全挂自动换台，多个频道失效后自动切换下一个直播源"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/ui_hint"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="13sp" />
+
+                        <View
+                            android:layout_width="match_parent"
+                            android:layout_height="1dp"
+                            android:layout_marginTop="14dp"
+                            android:layout_marginBottom="14dp"
+                            android:background="@color/bg_item" />
+
+                        <TextView
+                            android:id="@+id/tvFavCount"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="14sp" />
+
+                        <Button
+                            android:id="@+id/btnClearFavorites"
+                            android:layout_width="match_parent"
+                            android:layout_height="46dp"
+                            android:layout_marginTop="12dp"
+                            android:text="@string/clear_favorites"
+                            android:textSize="14sp"
+                            android:backgroundTint="@color/bg_item"
+                            android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:shadowColor="#99000000"
+                android:shadowRadius="3" />
+                    </LinearLayout>
+
+                    <!-- ===== 分区：更新 ===== -->
+                    <LinearLayout
+                        android:id="@+id/sectionUpdate"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone" android:background="@drawable/bg_settings_card" android:padding="14dp">
+
+
+                        <Button
+                            android:id="@+id/btnDownloadProxy"
+                            android:layout_width="match_parent"
+                            android:layout_height="44dp"
+                            android:layout_marginTop="10dp"
+                            android:text="下载线路：自动（点击切换/测速）"
+                            android:textSize="13sp"
+                            android:backgroundTint="@color/accent"
+                            android:textColor="#FFFFFF" />
+
+                        <CheckBox
+                            android:id="@+id/chkProxyEnabled"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="12dp"
+                            android:text="代理功能开关"
+                            android:textColor="#FFFFFF"
+                            android:textStyle="bold"
+                            android:shadowColor="#99000000"
+                            android:shadowRadius="3"
+                            android:textSize="15sp"
+                            android:focusable="true"
+                            android:clickable="true"
+                            android:background="?attr/selectableItemBackground"
+                            android:padding="6dp" />
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="开启后检查更新、下载安装包统一走所选代理线路"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12sp" />
+
+                        <Button
+                            android:id="@+id/btnProxyMode"
+                            android:layout_width="match_parent"
+                            android:layout_height="44dp"
+                            android:layout_marginTop="10dp"
+                            android:text="代理线路：gh-proxy.org（点击切换）"
+                            android:textSize="13sp"
+                            android:backgroundTint="@color/bg_item"
+                            android:textColor="#FFFFFF" />
+
+                        <TextView
+                            android:id="@+id/tvDownloadProxyStatus"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="12sp"
+                            android:lineSpacingExtra="2dp"
+                            android:text="" />
+                    </LinearLayout>
+
+                    <!-- ===== 分区：调试 ===== -->
+                    <LinearLayout
+                        android:id="@+id/sectionDebug"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone" android:background="@drawable/bg_settings_card" android:padding="14dp">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/crash_log"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="14sp" />
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:layout_marginTop="8dp">
+
+                            <Button
+                                android:id="@+id/btnClearCrashLog"
+                                android:layout_width="0dp"
+                                android:layout_height="42dp"
+                                android:layout_weight="1"
+                                android:text="@string/clear_crash_log"
+                                android:textSize="13sp"
+                                android:backgroundTint="@color/bg_item"
+                                android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:shadowColor="#99000000"
+                android:shadowRadius="3" />
+
+                            <Button
+                                android:id="@+id/btnExportCrashLog"
+                                android:layout_width="0dp"
+                                android:layout_height="42dp"
+                                android:layout_weight="1"
+                                android:layout_marginLeft="8dp"
+                                android:text="@string/export_crash_log"
+                                android:textSize="13sp"
+                                android:backgroundTint="@color/accent"
+                                android:textColor="#FFFFFF" />
+
+                        </LinearLayout>
+
+                        <ScrollView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:maxHeight="320dp">
+
+                            <TextView
+                                android:id="@+id/tvCrashLog"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:shadowColor="#99000000"
+                android:shadowRadius="3"
+                                android:textSize="12sp"
+                                android:lineSpacingExtra="2dp"
+                                android:text="无" />
+                        </ScrollView>
+                    </LinearLayout>
+
+                    <!-- ===== 分区：备份恢复 ===== -->
+                    <LinearLayout
+                        android:id="@+id/sectionBackup"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone" android:background="@drawable/bg_settings_card" android:padding="14dp">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="备份包含直播源、节目单地址、收藏与全部偏好。备份默认保存在应用目录，卸载应用会一并删除；也可以另存到其他位置。"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="13sp"
+                            android:lineSpacingExtra="3dp" />
+
+                        <Button
+                            android:id="@+id/btnBackupConfig"
+                            android:layout_width="match_parent"
+                            android:layout_height="46dp"
+                            android:layout_marginTop="14dp"
+                            android:text="@string/backup_config"
+                            android:textSize="14sp"
+                            android:backgroundTint="@color/bg_item"
+                            android:textColor="@color/accent_soft" />
+
+                        <Button
+                            android:id="@+id/btnRestoreConfig"
+                            android:layout_width="match_parent"
+                            android:layout_height="46dp"
+                            android:layout_marginTop="8dp"
+                            android:text="@string/restore_config"
+                            android:textSize="14sp"
+                            android:backgroundTint="@color/bg_item"
+                            android:textColor="@color/accent_soft" />
+                    </LinearLayout>
+
+                    <!-- ===== 分区：关于 ===== -->
+                    <LinearLayout
+                        android:id="@+id/sectionAbout"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone" android:background="@drawable/bg_settings_card" android:padding="14dp">
+
+                        <TextView
+                            android:id="@+id/tvAbout"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="13sp"
+                            android:lineSpacingExtra="3dp" />
+
+                        <!-- 启动时自动检查更新开关 -->
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal"
+                            android:gravity="center_vertical"
+                            android:layout_marginTop="16dp"
+                            android:paddingTop="8dp"
+                            android:paddingBottom="8dp">
+
+                            <TextView
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:text="启动时自动检查更新"
+                                android:textColor="#FFFFFF"
+                android:textStyle="bold"
+                android:shadowColor="#99000000"
+                android:shadowRadius="3"
+                                android:textSize="15sp" />
+
+                            <Switch
+                                android:id="@+id/switchAutoUpdate"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content" />
+                        </LinearLayout>
+
+                        <Button
+                            android:id="@+id/btnExportAboutCrash"
+                            android:layout_width="match_parent"
+                            android:layout_height="46dp"
+                            android:layout_marginTop="16dp"
+                            android:text="@string/export_crash_log"
+                            android:textSize="14sp"
+                            android:backgroundTint="@color/bg_item"
+                            android:textColor="@color/accent_soft" />
+                    </LinearLayout>
+
+                    <!-- ===== 分区：退出 ===== -->
+                    <LinearLayout
+                        android:id="@+id/sectionExit"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:visibility="gone" android:background="@drawable/bg_settings_card" android:padding="14dp">
+
+                        <TextView
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:text="@string/exit_hint"
+                            android:textColor="@color/text_secondary"
+                            android:textSize="13sp"
+                            android:lineSpacingExtra="3dp" />
+
+                        <Button
+                            android:id="@+id/btnExitApp"
+                            android:layout_width="match_parent"
+                            android:layout_height="46dp"
+                            android:layout_marginTop="16dp"
+                            android:text="@string/nav_exit"
+                            android:textSize="14sp"
+                            android:backgroundTint="@color/accent"
+                            android:textColor="#FFFFFF" />
+                    </LinearLayout>
+                </LinearLayout>
+            </ScrollView>
+        </LinearLayout>
+    </LinearLayout>
+    <!-- 数字选台输入提示：全屏态按数字键后出现，位于画面右上角 -->
+    <TextView
+        android:id="@+id/tvChannelNumber"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:layout_marginTop="48dp"
+        android:layout_marginEnd="56dp"
+        android:background="@drawable/bg_channel_number"
+        android:gravity="center"
+        android:minWidth="120dp"
+        android:padding="12dp"
+        android:textColor="#FFFFFF"
+        android:textSize="34sp"
+        android:textStyle="bold"
+        android:shadowColor="#CC000000"
+        android:shadowRadius="4"
+        android:visibility="gone" />
+
+    <!-- 启动图片覆盖层（栖木IPTV 风格） -->
+
+</FrameLayout>
