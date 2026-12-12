@@ -61,6 +61,7 @@ import com.cyj265.iptvplayer.player.DecoderHealthCheck
  *
  * 失败自动重试：网络瞬时错误自动重播（最多 2 次，仅单线路时生效）。
  */
+@OptIn(UnstableApi::class)
 class PlaybackManager(
     private val context: Context,
     private val listener: Listener

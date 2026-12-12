@@ -1191,7 +1191,9 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     /** 收集当前源里出现的分组（不含「全部」），按用户自定义顺序排序，并剔除已隐藏分组 */
     private fun collectVisibleGroups(): List<String> {
         val all = LinkedHashSet<String>()
-        allChannels.forEach { ch -> ch.groups.forEach { if (it.isNotBlank()) all.add(it) } }
+        for (ch in allChannels) {
+            for (g in ch.groups) if (g.isNotBlank()) all.add(g)
+        }
         val hidden = repository.hiddenGroups
         val order = repository.groupOrder
         val out = ArrayList<String>(all.size)
@@ -1217,7 +1219,9 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     /** 当前源里的全部分组名（不受隐藏影响），用于「只显示该分组」 */
     private fun allGroupNames(): List<String> {
         val all = LinkedHashSet<String>()
-        allChannels.forEach { ch -> ch.groups.forEach { if (it.isNotBlank()) all.add(it) } }
+        for (ch in allChannels) {
+            for (g in ch.groups) if (g.isNotBlank()) all.add(g)
+        }
         return all.toList()
     }
 
@@ -2637,18 +2641,18 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     /** 构建备份 JSON：直播源 + 当前源 + EPG 地址 + 收藏 + 全部偏好 */
     private fun buildBackupJson(): JSONObject {
         val json = JSONObject()
-        json.put("app", "lanxing-tv")
+        json.put("app", BACKUP_APP_ID)
         json.put("version", 1)
         json.put("exportedAt", System.currentTimeMillis())
         val sourcesArr = JSONArray()
-        repository.getSources().forEach { sourcesArr.put(it) }
+        for (s in repository.getSources()) sourcesArr.put(s)
         json.put("sources", sourcesArr)
         json.put("activeSourceIndex", repository.activeSourceIndex)
         val epgArr = JSONArray()
-        repository.getEpgUrls().forEach { epgArr.put(it) }
+        for (e in repository.getEpgUrls()) epgArr.put(e)
         json.put("epgUrls", epgArr)
         val favArr = JSONArray()
-        favorites.forEach { favArr.put(it) }
+        for (f in favorites) favArr.put(f)
         json.put("favorites", favArr)
         val prefs = JSONObject()
         prefs.put("aspectRatio", repository.aspectRatio)
@@ -2677,7 +2681,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         json.put("prefs", prefs)
         json.put("lastChannelId", repository.lastChannelId ?: "")
         val collapsedArr = JSONArray()
-        repository.getCollapsedGroups().forEach { collapsedArr.put(it) }
+        for (g in repository.getCollapsedGroups()) collapsedArr.put(g)
         json.put("collapsedGroups", collapsedArr)
         return json
     }
@@ -2876,7 +2880,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         Thread {
             try {
                 val json = JSONObject(text)
-                if (json.optString("app") != "lanxing-tv") {
+                if (json.optString("app") !in BACKUP_APP_IDS) {
                     runOnUiThread { Toast.makeText(applicationContext, R.string.restore_invalid, Toast.LENGTH_LONG).show() }
                     return@Thread
                 }
@@ -3919,14 +3923,24 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         }
 
     private companion object {
+        /** 备份文件标识：新版写 qimu-iptv，同时兼容旧版 lanxing-tv 备份 */
+        const val BACKUP_APP_ID = "qimu-iptv"
+        val BACKUP_APP_IDS = setOf(BACKUP_APP_ID, "lanxing-tv")
+
         const val CHANNEL_SWITCH_DEBOUNCE_MS = 260L
 
-        /** 秒级时钟 / 节目时间格式化复用（SimpleDateFormat 非线程安全，按线程各持一份） */
-        val clockFormat: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
-            SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+        /**
+         * 秒级时钟 / 节目时间格式化复用（SimpleDateFormat 非线程安全，按线程各持一份）。
+         * 注意：不能用 ThreadLocal.withInitial（API 26），minSdk 23 上会 NoSuchMethodError 崩溃，
+         * 这里用匿名子类覆盖 initialValue()，全版本安全。
+         */
+        val clockFormat: ThreadLocal<SimpleDateFormat> = object : ThreadLocal<SimpleDateFormat>() {
+            override fun initialValue(): SimpleDateFormat =
+                SimpleDateFormat("HH:mm:ss", Locale.getDefault())
         }
-        val clockTimeFormat: ThreadLocal<SimpleDateFormat> = ThreadLocal.withInitial {
-            SimpleDateFormat("HH:mm", Locale.getDefault())
+        val clockTimeFormat: ThreadLocal<SimpleDateFormat> = object : ThreadLocal<SimpleDateFormat>() {
+            override fun initialValue(): SimpleDateFormat =
+                SimpleDateFormat("HH:mm", Locale.getDefault())
         }
         /** 数字选台：停止输入后多久执行跳转。147 个频道最多 3 位，1.5 秒足够。 */
         const val CHANNEL_NUMBER_CONFIRM_MS = 1500L
@@ -4900,6 +4914,8 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         surfaceResumeHandler.removeCallbacksAndMessages(null)
         sleepTimerHandler.removeCallbacksAndMessages(null)
         failoverHandler.removeCallbacksAndMessages(null)
+        // 手势长按计时器也要撤销：否则退出瞬间残留任务会去操作已销毁的界面
+        gestureHandler.removeCallbacksAndMessages(null)
         try {
             remoteServer?.stop()
         } catch (ignored: Exception) {
