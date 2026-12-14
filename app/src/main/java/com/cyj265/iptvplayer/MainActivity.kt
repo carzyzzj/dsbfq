@@ -38,6 +38,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import com.cyj265.iptvplayer.data.BackupManager
 import com.cyj265.iptvplayer.data.Channel
 import com.cyj265.iptvplayer.data.EpgParser
 import com.cyj265.iptvplayer.data.EpgProgram
@@ -82,6 +83,8 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var repository: PlaylistRepository
+    /** 配置备份 / 恢复：JSON 映射逻辑已抽到 data/BackupManager，这里只负责触发与刷新界面 */
+    private lateinit var backupManager: BackupManager
     private val sourceHealthChecker = SourceHealthChecker()
     private lateinit var playback: PlaybackManager
     private lateinit var adapter: ChannelAdapter
@@ -304,6 +307,10 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     // 触屏手势（单击/长按/滑动）的识别与长按计时
     private val gestureHandler = Handler(Looper.getMainLooper())
 
+    // 搜索框输入防抖：避免每个字符都整表重建
+    private val searchHandler = Handler(Looper.getMainLooper())
+    private val searchFilterRunnable = Runnable { applyFilter() }
+
     // 右上角时钟 + 每秒刷新网速显示，并每分钟刷新一次列表 EPG 节目文本
     private val clockHandler = Handler(Looper.getMainLooper())
     // ---------- 定时关机 ----------
@@ -440,6 +447,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
 
 
         repository = PlaylistRepository(this)
+        backupManager = BackupManager(this, repository)
         favorites = repository.getFavorites().toMutableSet()
         // 网络心跳：换台/换线路前据此判断是否断网（零阻塞）
         com.cyj265.iptvplayer.data.NetGuard.start(this)
@@ -1368,7 +1376,10 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
             override fun afterTextChanged(s: Editable?) {
-                applyFilter()
+                // 防抖：连打时会触发几十次过滤+整表重建，200ms 内只跑最后一次，
+                // 低端盒子上输入不再一卡一卡
+                searchHandler.removeCallbacks(searchFilterRunnable)
+                searchHandler.postDelayed(searchFilterRunnable, 200L)
             }
         })
     }
@@ -2625,65 +2636,10 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     // ---------- 配置备份 / 恢复（v1.16.0） ----------
 
     /** 构建备份 JSON：直播源 + 当前源 + EPG 地址 + 收藏 + 全部偏好 */
-    private fun buildBackupJson(): JSONObject {
-        val json = JSONObject()
-        json.put("app", BACKUP_APP_ID)
-        json.put("version", 1)
-        json.put("exportedAt", System.currentTimeMillis())
-        val sourcesArr = JSONArray()
-        for (s in repository.getSources()) sourcesArr.put(s)
-        json.put("sources", sourcesArr)
-        json.put("activeSourceIndex", repository.activeSourceIndex)
-        val epgArr = JSONArray()
-        for (e in repository.getEpgUrls()) epgArr.put(e)
-        json.put("epgUrls", epgArr)
-        val favArr = JSONArray()
-        for (f in favorites) favArr.put(f)
-        json.put("favorites", favArr)
-        val prefs = JSONObject()
-        prefs.put("aspectRatio", repository.aspectRatio)
-        prefs.put("autoResume", repository.autoResume)
-        prefs.put("autoHideOverlay", repository.autoHideOverlay)
-        prefs.put("sleepTimerMinutes", repository.sleepTimerMinutes)
-        prefs.put("autoBoot", repository.autoBoot)
-        prefs.put("wakeRefresh", repository.wakeRefresh)
-        prefs.put("autoFailover", repository.autoFailover)
-        prefs.put("proxyEnabled", proxyEnabled())
-        prefs.put("proxyMode", proxyMode())
-        prefs.put("proxyCustom", proxyCustomUrl())
-        prefs.put("switchTimeoutSec", repository.switchTimeoutSec)
-        prefs.put("showClock", repository.showClock)
-        prefs.put("showSpeed", repository.showSpeed)
-        prefs.put("reverseZap", repository.reverseZap)
-        prefs.put("crossCategory", repository.crossCategory)
-        prefs.put("epgEnabled", repository.epgEnabled)
-        prefs.put("epgRefreshHours", repository.epgRefreshHours)
-        prefs.put("autoSelectFastest", repository.autoSelectFastest)
-        // 解码方式是盒子上最常调的设置，也要跟着走
-        prefs.put("decoderMode", playback.currentDecoderMode())
-        prefs.put("rememberGroup", rememberGroupPrefs().getBoolean("remember_group", false))
-        rememberGroupPrefs().getString("last_group", null)?.let { prefs.put("lastGroup", it) }
-        json.put("prefs", prefs)
-        json.put("lastChannelId", repository.lastChannelId ?: "")
-        val collapsedArr = JSONArray()
-        for (g in repository.getCollapsedGroups()) collapsedArr.put(g)
-        json.put("collapsedGroups", collapsedArr)
-        // 隐藏 / 排序 / 节目收藏：换机恢复后应该保持原样，之前漏了这些
-        val hiddenGroupArr = JSONArray()
-        for (g in repository.hiddenGroups) hiddenGroupArr.put(g)
-        json.put("hiddenGroups", hiddenGroupArr)
-        val hiddenChannelArr = JSONArray()
-        for (c in repository.hiddenChannels) hiddenChannelArr.put(c)
-        json.put("hiddenChannels", hiddenChannelArr)
-        val orderArr = JSONArray()
-        for (c in repository.channelOrder) orderArr.put(c)
-        json.put("channelOrder", orderArr)
-        val groupOrderArr = JSONArray()
-        for (g in repository.groupOrder) groupOrderArr.put(g)
-        json.put("groupOrder", groupOrderArr)
-        json.put("programFavorites", repository.programFavorites)
-        return json
-    }
+    /** 构建备份 JSON：直播源 + 当前源 + EPG + 收藏 + 全部偏好（映射逻辑见 data/BackupManager） */
+    private fun buildBackupJson(): JSONObject =
+        backupManager.build(favorites, playback.currentDecoderMode())
+
 
     private fun launchBackup() {
         val name = "qimu-config-" +
@@ -2875,161 +2831,68 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     }
 
     /** 解析备份 JSON 并写回全部配置（UI 刷新在主线程执行） */
+    /** 恢复：解析与写回在 data/BackupManager（子线程），这里只做 UI 回填 */
     private fun restoreFromJson(text: String) {
         Thread {
-            try {
-                val json = JSONObject(text)
-                if (json.optString("app") !in BACKUP_APP_IDS) {
-                    runOnUiThread { Toast.makeText(applicationContext, R.string.restore_invalid, Toast.LENGTH_LONG).show() }
-                    return@Thread
-                }
-
-                // 解析直播源与当前源
-                val sources = mutableListOf<String>()
-                val sourcesArr = json.optJSONArray("sources")
-                if (sourcesArr != null) {
-                    for (i in 0 until sourcesArr.length()) sources.add(sourcesArr.getString(i))
-                }
-                if (sources.isNotEmpty()) {
-                    repository.saveSources(sources)
-                    val idx = json.optInt("activeSourceIndex", 0).coerceIn(0, sources.size - 1)
-                    repository.activeSourceIndex = idx
-                }
-
-                // EPG 地址
-                val epgUrls = mutableListOf<String>()
-                val epgArr = json.optJSONArray("epgUrls")
-                if (epgArr != null) {
-                    for (i in 0 until epgArr.length()) epgUrls.add(epgArr.getString(i))
-                }
-                repository.setEpgUrls(epgUrls)
-
-                // 收藏
-                val favs = mutableSetOf<String>()
-                val favArr = json.optJSONArray("favorites")
-                if (favArr != null) {
-                    for (i in 0 until favArr.length()) favs.add(favArr.getString(i))
-                }
-                favorites = favs
-                repository.setFavorites(favs)
-
-                // 偏好
-                var restoredDecoderMode: String? = null
-                val prefs = json.optJSONObject("prefs")
-                if (prefs != null) {
-                    prefs.optString("aspectRatio").takeIf { it.isNotEmpty() }?.let { repository.aspectRatio = it }
-                    prefs.optString("autoResume").takeIf { it.isNotEmpty() }?.let { repository.autoResume = it.toBoolean() }
-                    prefs.optString("autoHideOverlay").takeIf { it.isNotEmpty() }?.let { repository.autoHideOverlay = it.toBoolean() }
-                    prefs.optString("sleepTimerMinutes").takeIf { it.isNotEmpty() }?.let { repository.sleepTimerMinutes = it.toInt() }
-                    prefs.optString("autoBoot").takeIf { it.isNotEmpty() }?.let { repository.autoBoot = it.toBoolean() }
-                    prefs.optString("wakeRefresh").takeIf { it.isNotEmpty() }?.let { repository.wakeRefresh = it.toBoolean() }
-                    prefs.optString("autoFailover").takeIf { it.isNotEmpty() }?.let { repository.autoFailover = it.toBoolean() }
-                    val proxyEditor = proxyPrefs().edit()
-                    prefs.optString("proxyEnabled").takeIf { it.isNotEmpty() }?.let { proxyEditor.putBoolean("proxy_enabled", it.toBoolean()) }
-                    prefs.optString("proxyMode").takeIf { it.isNotEmpty() }?.let { proxyEditor.putString("proxy_mode", it) }
-                    if (prefs.has("proxyCustom")) proxyEditor.putString("proxy_custom", prefs.optString("proxyCustom"))
-                    proxyEditor.apply()
-                    prefs.optString("switchTimeoutSec").takeIf { it.isNotEmpty() }?.let { repository.switchTimeoutSec = it.toInt() }
-                    prefs.optString("showClock").takeIf { it.isNotEmpty() }?.let { repository.showClock = it.toBoolean() }
-                    prefs.optString("showSpeed").takeIf { it.isNotEmpty() }?.let { repository.showSpeed = it.toBoolean() }
-                    prefs.optString("reverseZap").takeIf { it.isNotEmpty() }?.let { repository.reverseZap = it.toBoolean() }
-                    prefs.optString("crossCategory").takeIf { it.isNotEmpty() }?.let { repository.crossCategory = it.toBoolean() }
-                    prefs.optString("epgEnabled").takeIf { it.isNotEmpty() }?.let { repository.epgEnabled = it.toBoolean() }
-                    prefs.optString("epgRefreshHours").takeIf { it.isNotEmpty() }?.let { repository.epgRefreshHours = it.toInt() }
-                    prefs.optString("autoSelectFastest").takeIf { it.isNotEmpty() }?.let { repository.autoSelectFastest = it.toBoolean() }
-                    // 解码方式：只记录，等回主线程再重建播放器
-                    prefs.optString("decoderMode").takeIf { it in decoderModeCycle }?.let { restoredDecoderMode = it }
-                    prefs.optString("rememberGroup").takeIf { it.isNotEmpty() }?.let {
-                        rememberGroupPrefs().edit().putBoolean("remember_group", it.toBoolean()).apply()
-                    }
-                    prefs.optString("lastGroup").takeIf { it.isNotEmpty() }?.let {
-                        rememberGroupPrefs().edit().putString("last_group", it).apply()
-                    }
-                }
-
-                // 分组折叠状态 / 上次频道（旧备份没有这两项时保持现状）
-                json.optJSONArray("collapsedGroups")?.let { arr ->
-                    val collapsed = mutableSetOf<String>()
-                    for (i in 0 until arr.length()) collapsed.add(arr.getString(i))
-                    repository.saveCollapsedGroups(collapsed)
-                }
-                json.optString("lastChannelId").takeIf { it.isNotEmpty() }?.let {
-                    repository.lastChannelId = it
-                }
-                // 隐藏分组/频道、自定义排序、节目收藏（旧备份没有这些字段时保持现状）
-                json.optJSONArray("hiddenGroups")?.let { arr ->
-                    val set = mutableSetOf<String>()
-                    for (i in 0 until arr.length()) set.add(arr.getString(i))
-                    repository.hiddenGroups = set
-                }
-                json.optJSONArray("hiddenChannels")?.let { arr ->
-                    val set = mutableSetOf<String>()
-                    for (i in 0 until arr.length()) set.add(arr.getString(i))
-                    repository.hiddenChannels = set
-                }
-                json.optJSONArray("channelOrder")?.let { arr ->
-                    val list = mutableListOf<String>()
-                    for (i in 0 until arr.length()) list.add(arr.getString(i))
-                    repository.channelOrder = list
-                }
-                json.optJSONArray("groupOrder")?.let { arr ->
-                    val list = mutableListOf<String>()
-                    for (i in 0 until arr.length()) list.add(arr.getString(i))
-                    repository.groupOrder = list
-                }
-                json.optString("programFavorites").takeIf { it.isNotEmpty() }?.let {
-                    repository.programFavorites = it
-                }
-
+            val parsed = backupManager.parse(text)
+            if (parsed == null) {
                 runOnUiThread {
-                    try {
-                        // 刷新全部相关 UI
-                        adapter.favorites = favorites
-                        restoredDecoderMode?.let { playback.applyDecoderModeSilently(it) }
-                        updateDecoderSelection()
-                        binding.chkRememberGroup.isChecked =
-                            rememberGroupPrefs().getBoolean("remember_group", false)
-                        adapter.setCollapsedGroups(repository.getCollapsedGroups())
-                        updateFavCount()
-                        refreshSourceUI()
-                        refreshSettingsSourceInput()
-                        updateSourceOptions()
-                        setupTimeoutOptions()
-                        updateTimeoutSelection()
-                        playback.setSourceTimeoutMs(repository.switchTimeoutSec * 1000L)
-                        playback.setAspectRatio(repository.aspectRatio)
-                        updateAspectRatioSelection()
-                        updateAutoSelectFastestUI()
-                        binding.chkShowClock.isChecked = repository.showClock
-                        binding.chkShowSpeed.isChecked = repository.showSpeed
-                        binding.chkReverseZap.isChecked = repository.reverseZap
-                        binding.chkCrossCategory.isChecked = repository.crossCategory
-                        binding.chkAutoResume.isChecked = repository.autoResume
-                        binding.chkAutoHide.isChecked = repository.autoHideOverlay
-                        binding.chkAutoBoot.isChecked = repository.autoBoot
-                        binding.chkWakeRefresh.isChecked = repository.wakeRefresh
-                        binding.chkAutoFailover.isChecked = repository.autoFailover
-                        updateProxyUI()
-                        updateSleepTimerUI()
-                        refreshEpgUrlDisplay()
-                        updateEpgEnabledUI()
-                        updateEpgRefreshUI()
-                        currentChannel = null
-                        adapter.setSelected(null)
-                        reloadPlaylist(true)
-                        loadEpgIfConfigured()
-                        Toast.makeText(applicationContext, R.string.restore_done, Toast.LENGTH_LONG).show()
-                    } catch (e: Throwable) {
-                        Toast.makeText(applicationContext, getString(R.string.restore_failed, e.message ?: "未知错误"), Toast.LENGTH_LONG).show()
-                    }
+                    Toast.makeText(applicationContext, R.string.restore_invalid, Toast.LENGTH_LONG).show()
                 }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    Toast.makeText(applicationContext, getString(R.string.restore_failed, e.message ?: "未知错误"), Toast.LENGTH_LONG).show()
-                }
+                return@Thread
             }
+            favorites = parsed.favorites.toMutableSet()
+            runOnUiThread { applyRestoredState(parsed.decoderMode) }
         }.start()
     }
+
+    /**
+     * 恢复完成后把状态同步到界面（主线程）。
+     * 配置本身在 BackupManager.parse 里已经写回仓库，这里只做控件回填与重载。
+     */
+    private fun applyRestoredState(restoredDecoderMode: String?) {
+        try {
+            adapter.favorites = favorites
+            restoredDecoderMode?.let { playback.applyDecoderModeSilently(it) }
+            updateDecoderSelection()
+            binding.chkRememberGroup.isChecked =
+                rememberGroupPrefs().getBoolean("remember_group", false)
+            adapter.setCollapsedGroups(repository.getCollapsedGroups())
+            updateFavCount()
+            refreshSourceUI()
+            refreshSettingsSourceInput()
+            updateSourceOptions()
+            setupTimeoutOptions()
+            updateTimeoutSelection()
+            playback.setSourceTimeoutMs(repository.switchTimeoutSec * 1000L)
+            playback.setAspectRatio(repository.aspectRatio)
+            updateAspectRatioSelection()
+            updateAutoSelectFastestUI()
+            binding.chkShowClock.isChecked = repository.showClock
+            binding.chkShowSpeed.isChecked = repository.showSpeed
+            binding.chkReverseZap.isChecked = repository.reverseZap
+            binding.chkCrossCategory.isChecked = repository.crossCategory
+            binding.chkAutoResume.isChecked = repository.autoResume
+            binding.chkAutoHide.isChecked = repository.autoHideOverlay
+            binding.chkAutoBoot.isChecked = repository.autoBoot
+            binding.chkWakeRefresh.isChecked = repository.wakeRefresh
+            binding.chkAutoFailover.isChecked = repository.autoFailover
+            updateProxyUI()
+            updateSleepTimerUI()
+            refreshEpgUrlDisplay()
+            updateEpgEnabledUI()
+            updateEpgRefreshUI()
+            currentChannel = null
+            adapter.setSelected(null)
+            reloadPlaylist(true)
+            loadEpgIfConfigured()
+            Toast.makeText(applicationContext, R.string.restore_done, Toast.LENGTH_LONG).show()
+        } catch (e: Throwable) {
+            Toast.makeText(applicationContext,
+                getString(R.string.restore_failed, e.message ?: "未知错误"), Toast.LENGTH_LONG).show()
+        }
+    }
+
 
     // ---------- 超时换源 ----------
 
@@ -3966,10 +3829,6 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         }
 
     private companion object {
-        /** 备份文件标识：新版写 qimu-iptv，同时兼容旧版 lanxing-tv 备份 */
-        const val BACKUP_APP_ID = "qimu-iptv"
-        val BACKUP_APP_IDS = setOf(BACKUP_APP_ID, "lanxing-tv")
-
         const val CHANNEL_SWITCH_DEBOUNCE_MS = 260L
 
         /**
@@ -4967,6 +4826,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         failoverHandler.removeCallbacksAndMessages(null)
         // 手势长按计时器也要撤销：否则退出瞬间残留任务会去操作已销毁的界面
         gestureHandler.removeCallbacksAndMessages(null)
+        searchHandler.removeCallbacksAndMessages(null)
         try {
             remoteServer?.stop()
         } catch (ignored: Exception) {

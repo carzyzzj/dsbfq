@@ -1,21 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 电视桌面 banner（320x180 比例）：深色底 + 播放三角 + 品牌色块，仅 TV 桌面使用 -->
+<!-- 电视桌面 banner（320x180）：深木底 + 年轮 + 播放三角，与 App 图标同一套视觉 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="320dp"
     android:height="180dp"
     android:viewportWidth="320"
     android:viewportHeight="180">
+
     <path
-        android:pathData="M0,0h320v180h-320z"
-        android:fillColor="#10131C" />
+        android:fillColor="#2B1E17"
+        android:pathData="M0,0h320v180h-320z" />
+
+    <!-- 右侧年轮 -->
     <path
-        android:pathData="M0,132 L320,92 L320,180 L0,180z"
-        android:fillColor="#1B2233" />
+        android:fillColor="#00000000"
+        android:strokeColor="#8A5E3B"
+        android:strokeWidth="4"
+        android:pathData="M222,90a62,62 0 1,0 124,0a62,62 0 1,0 -124,0" />
     <path
-        android:pathData="M124,62 L124,118 L176,90z"
-        android:fillColor="#4DA3FF" />
+        android:fillColor="#00000000"
+        android:strokeColor="#C98F5E"
+        android:strokeWidth="5"
+        android:pathData="M238,90a46,46 0 1,0 92,0a46,46 0 1,0 -92,0" />
+
+    <!-- 木质内盘 -->
     <path
-        android:pathData="M188,150h72v4h-72z"
-        android:fillColor="#4DA3FF"
-        android:fillAlpha="0.85" />
+        android:fillColor="#F0CFA4"
+        android:pathData="M254,90a30,30 0 1,0 60,0a30,30 0 1,0 -60,0" />
+
+    <!-- 播放三角 -->
+    <path
+        android:fillColor="#2B1E17"
+        android:pathData="M274,72 L274,108 L306,90 Z" />
 </vector>

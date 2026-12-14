@@ -10,6 +10,7 @@
     <color name="text_secondary">#8FA0BC</color>
     <color name="text_tertiary">#5C6B85</color>
     <color name="accent">#4C9DFF</color>
+    <color name="ic_launcher_bg">#2B1E17</color>
     <color name="accent_dim">#2E6FD9</color>
     <color name="accent_soft">#8FC4FF</color>
     <color name="bg_overlay">#CC111827</color>

@@ -1,26 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 自适应图标前景：银白播放三角 + 金色星芒（108 画布，内容限制在中心 66 安全区内） -->
+<!-- 自适应图标前景：木色年轮 + 播放三角（108 画布，内容限制在中心 66 安全区内） -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- 银白播放三角 -->
+    <!-- 外层年轮 -->
     <path
-        android:fillColor="#F2F5FF"
-        android:pathData="M36,30 L80,54 L36,78 Z" />
+        android:fillColor="#00000000"
+        android:strokeColor="#E0A96D"
+        android:strokeWidth="3"
+        android:pathData="M21,54a33,33 0 1,0 66,0a33,33 0 1,0 -66,0" />
 
-    <!-- 金色四角星 -->
+    <!-- 中层年轮 -->
     <path
-        android:fillColor="#FFD36B"
-        android:pathData="M76,22 L79,30.5 L87.5,33.5 L79,36.5 L76,45 L73,36.5 L64.5,33.5 L73,30.5 Z" />
+        android:fillColor="#00000000"
+        android:strokeColor="#E8B87F"
+        android:strokeWidth="3.5"
+        android:pathData="M28,54a26,26 0 1,0 52,0a26,26 0 1,0 -52,0" />
 
-    <!-- 星点 -->
+    <!-- 内层木质圆盘 -->
     <path
-        android:fillColor="#66FFFFFF"
-        android:pathData="M28,72 a3,3 0 1 0 6,0 a3,3 0 1 0 -6,0" />
+        android:fillColor="#F0CFA4"
+        android:pathData="M35,54a19,19 0 1,0 38,0a19,19 0 1,0 -38,0" />
+
+    <!-- 中心播放三角 -->
     <path
-        android:fillColor="#66FFFFFF"
-        android:pathData="M26,26 a2.2,2.2 0 1 0 4.4,0 a2.2,2.2 0 1 0 -4.4,0" />
+        android:fillColor="#3A2A1E"
+        android:pathData="M48,43 L48,65 L67,54 Z" />
 </vector>
