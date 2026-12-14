@@ -229,7 +229,8 @@ class ChannelAdapter(
                 holder.binding.ivChannelLogo.visibility = View.GONE
                 holder.binding.tvLogoPlaceholder.visibility = View.VISIBLE
             }
-            val isFav = favorites.contains(ch.url)
+            // 收藏按频道 ID 判定（名称稳定），同时兼容旧版按地址保存的收藏
+            val isFav = favorites.contains(ch.id) || favorites.contains(ch.url)
             holder.binding.ivFavorite.visibility = if (isFav) View.VISIBLE else View.GONE
             holder.binding.ivFavorite.setColorFilter(
                 if (isFav) ContextCompat.getColor(holder.binding.root.context, R.color.accent) else 0

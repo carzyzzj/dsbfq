@@ -98,7 +98,6 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     private var lastBackPressTime: Long = 0
     /** 上次自动检查更新的时间戳（12 小时节流，防 GitHub API 限流） */
     private var lastUpdateCheckAt: Long = 0
-    private var autoUpdateCheck: Boolean = true
     private var favorites: MutableSet<String> = HashSet()
     private var showFavoritesOnly = false
     private var currentChannel: Channel? = null
@@ -565,10 +564,6 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         updateSourceBar()
         updateSourceStatus()
         updateClockVisibility()
-
-        // 检查更新功能已关闭：不再读取开关、不再请求 GitHub API。
-        // 仅保留代理设置（直播源 / EPG / 台标仍在用）。
-        autoUpdateCheck = false
     }
 
     /** 启动失败：记录日志并弹窗显示堆栈。 */
@@ -1102,7 +1097,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
 
     private fun showChannelMenu(ch: Channel) {
         try {
-            val isFav = favorites.contains(ch.url)
+            val isFav = isFavoriteChannel(ch)
             val programFav = isProgramFavorited(ch)
             val curProgram = currentProgramOf(ch)
             val programLabel = when {
@@ -2415,8 +2410,6 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         // 不再提供检查更新与版本信息：相关控件统一隐藏
         binding.btnDownloadProxy.visibility = View.GONE
         binding.tvDownloadProxyStatus.visibility = View.GONE
-        binding.switchAutoUpdate.visibility = View.GONE
-        (binding.switchAutoUpdate.parent as? View)?.visibility = View.GONE
         // 代理功能开关 + 线路切换
         updateProxyUI()
         binding.chkProxyEnabled.setOnCheckedChangeListener { _, checked ->
@@ -2429,13 +2422,6 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             ).show()
         }
         binding.btnProxyMode.setOnClickListener { cycleProxyMode() }
-        // 启动自动检查更新开关
-        binding.switchAutoUpdate.isChecked = autoUpdateCheck
-        binding.switchAutoUpdate.setOnCheckedChangeListener { _, isChecked ->
-            autoUpdateCheck = isChecked
-            getSharedPreferences("settings", MODE_PRIVATE).edit()
-                .putBoolean("auto_update_check", isChecked).apply()
-        }
 
         refreshCrashLog()
         binding.btnExportCrashLog.setOnClickListener { launchCrashExport() }
@@ -2675,7 +2661,6 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         prefs.put("autoSelectFastest", repository.autoSelectFastest)
         // 解码方式是盒子上最常调的设置，也要跟着走
         prefs.put("decoderMode", playback.currentDecoderMode())
-        prefs.put("autoUpdateCheck", autoUpdateCheck)
         prefs.put("rememberGroup", rememberGroupPrefs().getBoolean("remember_group", false))
         rememberGroupPrefs().getString("last_group", null)?.let { prefs.put("lastGroup", it) }
         json.put("prefs", prefs)
@@ -2683,11 +2668,25 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         val collapsedArr = JSONArray()
         for (g in repository.getCollapsedGroups()) collapsedArr.put(g)
         json.put("collapsedGroups", collapsedArr)
+        // 隐藏 / 排序 / 节目收藏：换机恢复后应该保持原样，之前漏了这些
+        val hiddenGroupArr = JSONArray()
+        for (g in repository.hiddenGroups) hiddenGroupArr.put(g)
+        json.put("hiddenGroups", hiddenGroupArr)
+        val hiddenChannelArr = JSONArray()
+        for (c in repository.hiddenChannels) hiddenChannelArr.put(c)
+        json.put("hiddenChannels", hiddenChannelArr)
+        val orderArr = JSONArray()
+        for (c in repository.channelOrder) orderArr.put(c)
+        json.put("channelOrder", orderArr)
+        val groupOrderArr = JSONArray()
+        for (g in repository.groupOrder) groupOrderArr.put(g)
+        json.put("groupOrder", groupOrderArr)
+        json.put("programFavorites", repository.programFavorites)
         return json
     }
 
     private fun launchBackup() {
-        val name = "lanxing-config-" +
+        val name = "qimu-config-" +
             SimpleDateFormat("yyyyMMdd-HHmmss", Locale.getDefault()).format(Date()) + ".json"
         // 先保证写进应用目录再提示：电视盒子经常没有可用的系统文件选择器，
         // 之前直接拉起保存窗口，在盒子上表现为「点了没反应」，恢复时自然也找不到文件。
@@ -2940,11 +2939,6 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                     prefs.optString("autoSelectFastest").takeIf { it.isNotEmpty() }?.let { repository.autoSelectFastest = it.toBoolean() }
                     // 解码方式：只记录，等回主线程再重建播放器
                     prefs.optString("decoderMode").takeIf { it in decoderModeCycle }?.let { restoredDecoderMode = it }
-                    prefs.optString("autoUpdateCheck").takeIf { it.isNotEmpty() }?.let {
-                        autoUpdateCheck = it.toBoolean()
-                        getSharedPreferences("settings", MODE_PRIVATE).edit()
-                            .putBoolean("auto_update_check", autoUpdateCheck).apply()
-                    }
                     prefs.optString("rememberGroup").takeIf { it.isNotEmpty() }?.let {
                         rememberGroupPrefs().edit().putBoolean("remember_group", it.toBoolean()).apply()
                     }
@@ -2962,6 +2956,30 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                 json.optString("lastChannelId").takeIf { it.isNotEmpty() }?.let {
                     repository.lastChannelId = it
                 }
+                // 隐藏分组/频道、自定义排序、节目收藏（旧备份没有这些字段时保持现状）
+                json.optJSONArray("hiddenGroups")?.let { arr ->
+                    val set = mutableSetOf<String>()
+                    for (i in 0 until arr.length()) set.add(arr.getString(i))
+                    repository.hiddenGroups = set
+                }
+                json.optJSONArray("hiddenChannels")?.let { arr ->
+                    val set = mutableSetOf<String>()
+                    for (i in 0 until arr.length()) set.add(arr.getString(i))
+                    repository.hiddenChannels = set
+                }
+                json.optJSONArray("channelOrder")?.let { arr ->
+                    val list = mutableListOf<String>()
+                    for (i in 0 until arr.length()) list.add(arr.getString(i))
+                    repository.channelOrder = list
+                }
+                json.optJSONArray("groupOrder")?.let { arr ->
+                    val list = mutableListOf<String>()
+                    for (i in 0 until arr.length()) list.add(arr.getString(i))
+                    repository.groupOrder = list
+                }
+                json.optString("programFavorites").takeIf { it.isNotEmpty() }?.let {
+                    repository.programFavorites = it
+                }
 
                 runOnUiThread {
                     try {
@@ -2969,7 +2987,6 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                         adapter.favorites = favorites
                         restoredDecoderMode?.let { playback.applyDecoderModeSilently(it) }
                         updateDecoderSelection()
-                        binding.switchAutoUpdate.isChecked = autoUpdateCheck
                         binding.chkRememberGroup.isChecked =
                             rememberGroupPrefs().getBoolean("remember_group", false)
                         adapter.setCollapsedGroups(repository.getCollapsedGroups())
@@ -3561,8 +3578,34 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         }.start()
     }
 
+    /**
+     * 旧版收藏是按播放地址（http 开头）存的，地址一换收藏就丢；
+     * 这里在频道列表就绪后把地址转成稳定 ID，只做一次。
+     */
+    private fun migrateLegacyFavorites() {
+        try {
+            val legacy = favorites.filter { it.startsWith("http") }
+            if (legacy.isEmpty()) return
+            var changed = false
+            for (url in legacy) {
+                val target = allChannels.firstOrNull { it.url == url || it.sources.contains(url) }
+                if (target != null) {
+                    favorites.remove(url)
+                    favorites.add(target.id)
+                    changed = true
+                }
+            }
+            if (changed) {
+                repository.setFavorites(favorites)
+                adapter.favorites = favorites
+            }
+        } catch (ignored: Throwable) {
+        }
+    }
+
     private fun onChannelsLoaded(channels: List<Channel>) {
         allChannels = channels
+        migrateLegacyFavorites()
         binding.tvStatus.text = getString(R.string.channel_list) + " · " + channels.size + " 个频道"
         // 更新左侧分组列表（跳过用户隐藏的分组，按自定义顺序排列）
         rebuildGroupList()
@@ -3722,7 +3765,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             order.forEachIndexed { i, id -> if (!orderIndex.containsKey(id)) orderIndex[id] = i }
             val filtered = allChannels.filter { ch ->
                 val matchQuery = query.isEmpty() || ch.name.lowercase(Locale.getDefault()).contains(query)
-                val matchFav = !showFavoritesOnly || favorites.contains(ch.url)
+                val matchFav = !showFavoritesOnly || isFavoriteChannel(ch)
                 val matchGroup = currentGroup == null || ch.groups.contains(currentGroup)
                 // 频道所属分组全部被隐藏时，在「全部」里也一并隐藏
                 val groupHidden = ch.groups.isNotEmpty() && ch.groups.all { hiddenGroups.contains(it) }
@@ -4013,7 +4056,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         val current = currentChannel
         val realDelta = if (repository.reverseZap) -delta else delta
         if (showFavoritesOnly) {
-            val favChannels = allChannels.filter { favorites.contains(it.url) }
+            val favChannels = allChannels.filter { isFavoriteChannel(it) }
             if (favChannels.isEmpty()) return null
             val favIdx = favChannels.indexOfFirst { it.id == current?.id }
             val next = if (favIdx < 0) 0 else (favIdx + realDelta + favChannels.size) % favChannels.size
@@ -4043,7 +4086,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
 
     /** 收藏模式下按收藏列表编号，否则按全局频道列表编号（从 1 开始）。 */
     private fun channelNumberTargets(): List<Channel> =
-        if (showFavoritesOnly) allChannels.filter { favorites.contains(it.url) } else allChannels
+        if (showFavoritesOnly) allChannels.filter { isFavoriteChannel(it) } else allChannels
 
     private fun inputChannelNumber(digit: Int) {
         val targets = channelNumberTargets()
@@ -4101,12 +4144,20 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         toggleFavorite(ch)
     }
 
+    /**
+     * 收藏判定：按频道 ID（由规范化频道名生成，重新导入源后仍稳定）。
+     * 兼容旧版按播放地址保存的收藏，避免升级后收藏丢失。
+     */
+    private fun isFavoriteChannel(ch: Channel): Boolean =
+        favorites.contains(ch.id) || favorites.contains(ch.url)
+
     private fun toggleFavorite(ch: Channel) {
-        val added = if (favorites.contains(ch.url)) {
+        val added = if (isFavoriteChannel(ch)) {
+            favorites.remove(ch.id)
             favorites.remove(ch.url)
             false
         } else {
-            favorites.add(ch.url)
+            favorites.add(ch.id)
             true
         }
         repository.setFavorites(favorites)
@@ -4144,7 +4195,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
 
     private fun updateFavoriteIcon() {
         val focused = lastFocusedChannel ?: currentChannel
-        val focusedFav = focused?.let { favorites.contains(it.url) } == true
+        val focusedFav = focused?.let { isFavoriteChannel(it) } == true
         // 已收藏：高亮金色 + 不透明；未收藏：灰色半透明
         binding.btnFavoriteFocused.alpha = if (focusedFav) 1f else 0.45f
         binding.btnFavoriteFocused.setColorFilter(

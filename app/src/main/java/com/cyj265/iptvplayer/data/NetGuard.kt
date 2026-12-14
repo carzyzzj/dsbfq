@@ -32,6 +32,12 @@ object NetGuard {
     private var started = false
 
     private val probeHosts = arrayOf("223.5.5.5", "114.114.114.114", "119.29.29.29")
+    /**
+     * 探测端口：53 / 443 / 80 依次尝试。
+     * 部分路由器或运营商封了 TCP 53，只测 53 会误判成「断网」，
+     * 结果明明能上网却被拦住不让换台，这里补上 443/80 兜底。
+     */
+    private val probePorts = intArrayOf(53, 443, 80)
 
     /** 读缓存（不阻塞）：超过 8 秒未更新时后台补一次，立即返回上次结果 */
     fun isReachable(context: Context): Boolean {
@@ -106,12 +112,14 @@ object NetGuard {
 
     private fun tryTcpProbe(): Boolean {
         for (host in probeHosts) {
-            try {
-                Socket().use { socket ->
-                    socket.connect(InetSocketAddress(host, 53), 900)
-                    return true
+            for (port in probePorts) {
+                try {
+                    Socket().use { socket ->
+                        socket.connect(InetSocketAddress(host, port), 900)
+                        return true
+                    }
+                } catch (ignored: Throwable) {
                 }
-            } catch (ignored: Throwable) {
             }
         }
         return false

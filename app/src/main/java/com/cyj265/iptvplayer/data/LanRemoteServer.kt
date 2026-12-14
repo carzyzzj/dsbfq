@@ -121,7 +121,7 @@ class LanRemoteServer(
     private val pageHtml: String = """
         <!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>揽星 TV · 后台管理器</title>
+        <title>栖木IPTV · 后台管理器</title>
         <style>
         body{background:#0e1116;color:#e8ecf2;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;max-width:600px;margin:20px auto;padding:0 16px}
         h1{font-size:21px;margin:8px 0}
@@ -144,7 +144,7 @@ class LanRemoteServer(
         .status{background:#101216;border-radius:8px;padding:10px 12px;font-size:12px;color:#9aa3b0;margin-bottom:10px;white-space:pre-wrap;line-height:1.6}
         #toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#1f5cc8;color:#fff;padding:10px 18px;border-radius:20px;font-size:13px;opacity:0;transition:opacity .3s;pointer-events:none;z-index:9}
         </style></head><body>
-        <h1>揽星 TV · 后台管理器</h1>
+        <h1>栖木IPTV · 后台管理器</h1>
         <div class="sub">端口 1919 · 手机与机顶盒需在同一局域网。所有操作立即生效。</div>
 
         <div class="card">
