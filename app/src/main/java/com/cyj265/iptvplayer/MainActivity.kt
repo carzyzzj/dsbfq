@@ -22,7 +22,6 @@ import android.util.Log
 import android.view.GestureDetector
 import android.view.Gravity
 import android.view.KeyEvent
-import android.view.MotionEvent
 import android.view.View
 import android.view.Window
 import android.view.ViewGroup
@@ -40,16 +39,21 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.cyj265.iptvplayer.data.BackupManager
 import com.cyj265.iptvplayer.data.Channel
+import com.cyj265.iptvplayer.data.EpgIndex
 import com.cyj265.iptvplayer.data.EpgParser
 import com.cyj265.iptvplayer.data.EpgProgram
 import com.cyj265.iptvplayer.data.HttpLoader
 import com.cyj265.iptvplayer.data.LanRemoteServer
 import com.cyj265.iptvplayer.data.PlaylistParser
 import com.cyj265.iptvplayer.data.PlaylistRepository
+import com.cyj265.iptvplayer.data.ProgramFav
+import com.cyj265.iptvplayer.data.ProgramFavorites
 import com.cyj265.iptvplayer.data.SourceHealthChecker
 import com.cyj265.iptvplayer.databinding.ActivityMainBinding
 import com.cyj265.iptvplayer.player.PlaybackManager
 import com.cyj265.iptvplayer.ui.ChannelAdapter
+import com.cyj265.iptvplayer.ui.FocusNav
+import com.cyj265.iptvplayer.ui.PlayerGestureDetector
 import com.cyj265.iptvplayer.util.QrCodeUtil
 import org.json.JSONArray
 import org.json.JSONObject
@@ -314,8 +318,8 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     private val overlayHandler = Handler(Looper.getMainLooper())
     private val overlayHideRunnable = Runnable { hideOverlay() }
 
-    // 触屏手势（单击/长按/滑动）的识别与长按计时
-    private val gestureHandler = Handler(Looper.getMainLooper())
+    // 触屏手势识别器（生命周期跟随 Activity，onDestroy 里 release）
+    private var playerGesture: PlayerGestureDetector? = null
 
     // 搜索框输入防抖：避免每个字符都整表重建
     private val searchHandler = Handler(Looper.getMainLooper())
@@ -896,136 +900,34 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         }
     }
 
-    /** 播放器区域的手势识别（触屏模式专用） */
+    /** 播放器区域的手势识别（触屏模式专用，实现见 ui/PlayerGestureDetector） */
     private fun installPlayerGesture() {
-        val slop = resources.displayMetrics.density * 60f      // 超过 60dp 才算滑动
-        val tapSlop = resources.displayMetrics.density * 24f   // 位移小于 24dp 才算点击
-        val longPressTimeout = 500L
-
-        var downX = 0f
-        var downY = 0f
-        var downAt = 0L
-        var moved = false
-        var longPressFired = false
-        var gestureDone = false
-
-        val longPressRunnable = Runnable {
-            if (!moved && !gestureDone) {
-                longPressFired = true
+        playerGesture = PlayerGestureDetector(
+            this,
+            onChannelStep = { delta -> switchChannel(delta) },
+            onLineStep = { next -> if (next) switchToNextLine() else switchToPrevLine() },
+            onTap = {
+                when {
+                    isSettingsPanelVisible -> hideSettingsPanel()
+                    isChannelPanelVisible -> hideChannelPanel()
+                    else -> showChannelPanel()
+                }
+            },
+            onLongPress = {
                 if (isSettingsPanelVisible) hideSettingsPanel() else showSettingsPanel()
             }
-        }
-
-        binding.playerView.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downX = event.x
-                    downY = event.y
-                    downAt = System.currentTimeMillis()
-                    moved = false
-                    longPressFired = false
-                    gestureDone = false
-                    gestureHandler.postDelayed(longPressRunnable, longPressTimeout)
-                    true
-                }
-
-                MotionEvent.ACTION_MOVE -> {
-                    if (!moved) {
-                        val dx = event.x - downX
-                        val dy = event.y - downY
-                        if (kotlin.math.hypot(dx, dy) > tapSlop) {
-                            moved = true
-                            gestureHandler.removeCallbacks(longPressRunnable)
-                        }
-                    }
-                    true
-                }
-
-                MotionEvent.ACTION_UP -> {
-                    gestureHandler.removeCallbacks(longPressRunnable)
-                    if (longPressFired || gestureDone) {
-                        gestureDone = false
-                        return@setOnTouchListener true
-                    }
-                    val dx = event.x - downX
-                    val dy = event.y - downY
-                    val elapsed = System.currentTimeMillis() - downAt
-                    val absDx = kotlin.math.abs(dx)
-                    val absDy = kotlin.math.abs(dy)
-                    if (absDx > slop || absDy > slop) {
-                        if (absDx > absDy) {
-                            // 左滑 = 下一条线路，右滑 = 上一条线路
-                            if (dx < 0) switchToNextLine() else switchToPrevLine()
-                        } else {
-                            // 手指上滑 = 下一个频道，下滑 = 上一个频道
-                            switchChannel(if (dy < 0) 1 else -1)
-                        }
-                    } else if (elapsed < 700 && !moved) {
-                        // 单击：开/关频道列表
-                        when {
-                            isSettingsPanelVisible -> hideSettingsPanel()
-                            isChannelPanelVisible -> hideChannelPanel()
-                            else -> showChannelPanel()
-                        }
-                    }
-                    true
-                }
-
-                MotionEvent.ACTION_CANCEL -> {
-                    gestureHandler.removeCallbacks(longPressRunnable)
-                    true
-                }
-
-                else -> true
-            }
-        }
+        )
+        binding.playerView.setOnTouchListener(playerGesture)
     }
 
-    // ---------- 节目收藏 ----------
+    // ---------- 节目收藏（数据结构与 JSON 读写见 data/ProgramFavorites） ----------
 
-    private data class ProgramFav(
-        val channelId: String,
-        val channelName: String,
-        val title: String,
-        val start: Long
-    )
-
-    private fun loadProgramFavs(): MutableList<ProgramFav> {
-        val out = ArrayList<ProgramFav>()
-        try {
-            val arr = org.json.JSONArray(repository.programFavorites)
-            for (i in 0 until arr.length()) {
-                val o = arr.optJSONObject(i) ?: continue
-                val id = o.optString("channelId", "")
-                if (id.isEmpty()) continue
-                out.add(
-                    ProgramFav(
-                        channelId = id,
-                        channelName = o.optString("channelName", ""),
-                        title = o.optString("title", ""),
-                        start = o.optLong("start", 0L)
-                    )
-                )
-            }
-        } catch (ignored: Throwable) {
-        }
-        return out
-    }
+    private fun loadProgramFavs(): MutableList<ProgramFav> =
+        ProgramFavorites.parse(repository.programFavorites)
 
     private fun saveProgramFavs(list: List<ProgramFav>) {
-        try {
-            val arr = org.json.JSONArray()
-            for (f in list) {
-                val o = org.json.JSONObject()
-                o.put("channelId", f.channelId)
-                o.put("channelName", f.channelName)
-                o.put("title", f.title)
-                o.put("start", f.start)
-                arr.put(o)
-            }
-            repository.programFavorites = arr.toString()
-        } catch (ignored: Throwable) {
-        }
+        val json = ProgramFavorites.toJson(list)
+        if (json.isNotEmpty()) repository.programFavorites = json
     }
 
     /** 频道当前正在播出的节目（EPG 里取时间段覆盖现在的第一条） */
@@ -1951,15 +1853,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
 
     // ---------- 设置面板 ----------
 
-    private fun containsFocus(root: View): Boolean {
-        if (root.hasFocus()) return true
-        if (root is ViewGroup) {
-            for (i in 0 until root.childCount) {
-                if (containsFocus(root.getChildAt(i))) return true
-            }
-        }
-        return false
-    }
+    private fun containsFocus(root: View): Boolean = FocusNav.containsFocus(root)
 
     /** 导航列 ID 集合（单独处理选中样式，不应用通用焦点样式） */
     private val navViewIds = setOf(
@@ -2155,52 +2049,12 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         }
     }
 
-    /** 当前分区内按屏幕位置排序的可聚焦控件。 */
-    private fun orderedFocusables(section: View): List<View> {
-        val out = ArrayList<View>()
-        fun collect(v: View) {
-            if (v is ViewGroup) {
-                for (i in 0 until v.childCount) collect(v.getChildAt(i))
-            } else if (v.isShown && v.isFocusable && v.isEnabled) {
-                out.add(v)
-            }
-        }
-        collect(section)
-        if (out.size <= 1) return out
-        val loc = Array(out.size) { IntArray(2) }
-        out.forEachIndexed { i, v -> v.getLocationOnScreen(loc[i]) }
-        return out.withIndex()
-            .sortedWith(compareBy({ loc[it.index][1] }, { loc[it.index][0] }))
-            .map { it.value }
-    }
-
     /** 详情区焦点在指定方向上是否还有同分区的邻居，用来拦住 FocusFinder 的跨区跳转。 */
     private fun settingsDetailHasNeighbor(horizontal: Boolean, forward: Boolean): Boolean {
         val focused = currentFocus ?: return false
         val sections = settingsSections()
         val section = sections.getOrNull(currentSettingsTab.coerceIn(0, sections.lastIndex)) ?: return false
-        if (!containsFocus(section)) return false
-        val fLoc = IntArray(2)
-        focused.getLocationOnScreen(fLoc)
-        val fW = focused.width
-        val fH = focused.height
-        for (v in orderedFocusables(section)) {
-            if (v === focused) continue
-            val loc = IntArray(2)
-            v.getLocationOnScreen(loc)
-            if (horizontal) {
-                val overlapY = minOf(fLoc[1] + fH, loc[1] + v.height) - maxOf(fLoc[1], loc[1])
-                if (overlapY <= fH / 3) continue
-                if (forward && loc[0] > fLoc[0]) return true
-                if (!forward && loc[0] < fLoc[0]) return true
-            } else {
-                val overlapX = minOf(fLoc[0] + fW, loc[0] + v.width) - maxOf(fLoc[0], loc[0])
-                if (overlapX <= fW / 3) continue
-                if (forward && loc[1] > fLoc[1]) return true
-                if (!forward && loc[1] < fLoc[1]) return true
-            }
-        }
-        return false
+        return FocusNav.hasNeighbor(section, focused, horizontal, forward)
     }
 
     private fun focusSettingsNavCurrent() {
@@ -2208,19 +2062,8 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         navs.getOrNull(currentSettingsTab.coerceIn(0, navs.lastIndex))?.requestFocus()
     }
 
-    /** 深度优先找第一个可聚焦子 View（跳过 GONE / 禁用控件，避免定位到被隐藏的按钮）。 */
-    private fun firstFocusableChild(parent: View): View? {
-        if (parent is ViewGroup) {
-            for (i in 0 until parent.childCount) {
-                val child = parent.getChildAt(i)
-                if (!child.isShown || !child.isEnabled) continue
-                if (child.isFocusable) return child
-                val sub = firstFocusableChild(child)
-                if (sub != null) return sub
-            }
-        }
-        return null
-    }
+    /** 深度优先找第一个可聚焦子 View（实现见 ui/FocusNav，跳过 GONE / 禁用控件）。 */
+    private fun firstFocusableChild(parent: View): View? = FocusNav.firstFocusableChild(parent)
 
     private fun setupSettingsPanel() {
         setupSettingsTabs()
@@ -3868,18 +3711,6 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         const val CHANNEL_NUMBER_CONFIRM_MS = 1500L
         /** 线路测速用的小文件：GitHub Release JSON，几 KB，能真实反映下载链路。 */
         const val PROXY_TEST_URL = "https://api.github.com/"
-
-        /**
-         * 频道名归一化正则：全局只编译一次。
-         * 之前 normalizeEpgName 每次调用都 Regex(...) → Pattern.compile()，
-         * 而 EPG 索引会对数千条节目逐条归一化，在 onCreate 主线程触发
-         * 数千次正则编译，导致启动 ANR（Bugly #2008 / ANR_EXCEPTION）。
-         */
-        private val EPG_NAME_CLEAN = Regex("[^a-z0-9\u4e00-\u9fa5]")
-        private val EPG_QUALITY_SUFFIXES = listOf(
-            "极清", "超清", "高清", "标清", "流畅", "原画", "蓝光",
-            "4k", "8k", "uhd", "fhd", "hd", "sd", "2160p", "1080p", "720p"
-        )
     }
     private val switchHandler = Handler(Looper.getMainLooper())
     private var pendingSwitchDelta = 0
@@ -4234,94 +4065,15 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         }.start()
     }
 
-    /** 频道名归一化：小写、去符号空格、去画质后缀（极清/高清/4K…），用于 EPG 模糊匹配 */
-    private fun normalizeEpgName(name: String): String {
-        var s = name.trim().lowercase(Locale.getDefault())
-        s = EPG_NAME_CLEAN.replace(s, "")
-        for (suffix in EPG_QUALITY_SUFFIXES) {
-            s = s.removeSuffix(suffix)
-        }
-        return s
-    }
-
-    private fun indexEpg(data: EpgParser.EpgData): Map<String, List<EpgProgram>> {
-        val map = HashMap<String, List<EpgProgram>>()
-        val byName = HashMap<String, MutableList<EpgProgram>>()
-        val byNorm = HashMap<String, MutableList<EpgProgram>>()
-        for (p in data.programs) {
-            byName.getOrPut(p.channelId) { ArrayList() }.add(p)
-        }
-        // 只对「不同的 channelId」归一化一次：数千条节目通常只对应约百个频道，
-        // 避免逐条节目重复做字符串归一化（配合预编译正则，索引耗时降一个数量级）。
-        for ((channelId, list) in byName) {
-            byNorm.getOrPut(normalizeEpgName(channelId)) { ArrayList() }.addAll(list)
-        }
-        for (ch in allChannels) {
-            // 1) 精确匹配 tvgId / 频道名
-            var list = byName[ch.tvgId] ?: byName[ch.name]
-            // 2) 归一化匹配（覆盖"频道名带画质后缀"的常见情况）
-            if (list == null) {
-                list = byNorm[normalizeEpgName(ch.name)]
-            }
-            if (list != null) map[ch.id] = list.sortedBy { it.start }
-        }
-        return map
-    }
-
-    /** 带频道快照的 EPG 索引（子线程安全版本） */
-    private fun indexEpgWithChannels(data: EpgParser.EpgData, channels: List<Channel>): Map<String, List<EpgProgram>> {
-        val map = HashMap<String, List<EpgProgram>>()
-        val byName = HashMap<String, MutableList<EpgProgram>>()
-        val byNorm = HashMap<String, MutableList<EpgProgram>>()
-        for (p in data.programs) {
-            byName.getOrPut(p.channelId) { ArrayList() }.add(p)
-        }
-        // 只对「不同的 channelId」归一化一次：数千条节目通常只对应约百个频道，
-        // 避免逐条节目重复做字符串归一化（配合预编译正则，索引耗时降一个数量级）。
-        for ((channelId, list) in byName) {
-            byNorm.getOrPut(normalizeEpgName(channelId)) { ArrayList() }.addAll(list)
-        }
-        for (ch in channels) {
-            var list = byName[ch.tvgId] ?: byName[ch.name]
-            if (list == null) {
-                list = byNorm[normalizeEpgName(ch.name)]
-            }
-            if (list != null) map[ch.id] = list.sortedBy { it.start }
-        }
-        return map
-    }
+    /** 带频道快照的 EPG 索引（子线程安全：channels 由调用方传入，不读 allChannels） */
+    private fun indexEpgWithChannels(data: EpgParser.EpgData, channels: List<Channel>): Map<String, List<EpgProgram>> =
+        EpgIndex.index(data, channels)
 
     /** 构建"正在播放"节目文本映射（频道列表副行用）。 */
-    private fun buildEpgNowMap(): Map<String, String> {
-        val now = System.currentTimeMillis()
-        val map = HashMap<String, String>()
-        for (ch in allChannels) {
-            val programs = epgPrograms[ch.id] ?: continue
-            val cur = programs.firstOrNull { now in it.start until it.end }
-            if (cur != null) {
-                val startStr = epgTimeFmt.format(java.util.Date(cur.start))
-                val endStr = epgTimeFmt.format(java.util.Date(cur.end))
-                map[ch.id] = "▶ ${cur.title}  [$startStr-$endStr]"
-            }
-        }
-        return map
-    }
+    private fun buildEpgNowMap(): Map<String, String> = EpgIndex.nowMap(allChannels, epgPrograms)
 
-    /** 构建每个频道的下一个节目文本：channelId -> "下一个：xxx [HH:mm-HH:mm]" */
-    private fun buildEpgNextMap(): Map<String, String> {
-        val now = System.currentTimeMillis()
-        val map = HashMap<String, String>()
-        for (ch in allChannels) {
-            val programs = epgPrograms[ch.id] ?: continue
-            val next = programs.firstOrNull { it.start >= now }
-            if (next != null) {
-                val startStr = epgTimeFmt.format(java.util.Date(next.start))
-                val endStr = epgTimeFmt.format(java.util.Date(next.end))
-                map[ch.id] = "◷ ${next.title}  [$startStr-$endStr]"
-            }
-        }
-        return map
-    }
+    /** 构建每个频道的下一个节目文本：channelId -> "◷ 下一个节目 [HH:mm-HH:mm]" */
+    private fun buildEpgNextMap(): Map<String, String> = EpgIndex.nextMap(allChannels, epgPrograms)
 
 
     private fun updateNowPlaying() {
@@ -4847,7 +4599,8 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
         sleepTimerHandler.removeCallbacksAndMessages(null)
         failoverHandler.removeCallbacksAndMessages(null)
         // 手势长按计时器也要撤销：否则退出瞬间残留任务会去操作已销毁的界面
-        gestureHandler.removeCallbacksAndMessages(null)
+        playerGesture?.release()
+        playerGesture = null
         searchHandler.removeCallbacksAndMessages(null)
         try {
             remoteServer?.stop()
