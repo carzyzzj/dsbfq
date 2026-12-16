@@ -14,6 +14,11 @@ object PlaylistParser {
         "#EXTINF:([^,]*),(.*)"
     )
 
+    /** 频道属性正则：只编译一次（旧实现每个频道每个属性都 Pattern.compile 一次） */
+    private val GROUP_PATTERN = Pattern.compile("group-title\\s*=\\s*\"([^\"]*)\"")
+    private val LOGO_PATTERN = Pattern.compile("tvg-logo\\s*=\\s*\"([^\"]*)\"")
+    private val TVG_ID_PATTERN = Pattern.compile("tvg-id\\s*=\\s*\"([^\"]*)\"")
+
     /**
      * 从 M3U 内容中提取 #EXTM3U 头部的 url-tvg="..." 属性（EPG 节目单地址）。
      * 支持多个 url-tvg（空格分隔）；返回去重后的地址列表，找不到返回空列表。
@@ -123,21 +128,22 @@ object PlaylistParser {
         var pendingGroup = ""
         var pendingLogo = ""
         var pendingTvgId = ""
-        var pendingUrls = ArrayList<String>()
+        var pendingUrls = LinkedHashSet<String>()
         var index = 0
 
         fun flushPending() {
             if (pendingName.isNotEmpty() && pendingUrls.isNotEmpty()) {
                 val tvgId = if (pendingTvgId.isEmpty()) pendingName else pendingTvgId
+                val urls = pendingUrls.toList()
                 channels.add(
                     Channel(
-                        id = "ch-$index-${pendingUrls[0].hashCode()}",
+                        id = "ch-$index-${urls[0].hashCode()}",
                         name = pendingName,
-                        url = pendingUrls[0],
+                        url = urls[0],
                         group = if (pendingGroup.isEmpty()) "未分组" else pendingGroup,
                         logo = pendingLogo,
                         tvgId = tvgId,
-                        sources = pendingUrls.toList()
+                        sources = urls
                     )
                 )
                 index++
@@ -146,7 +152,7 @@ object PlaylistParser {
             pendingGroup = ""
             pendingLogo = ""
             pendingTvgId = ""
-            pendingUrls = ArrayList()
+            pendingUrls = LinkedHashSet()
         }
 
         for (rawLine in lines) {
@@ -160,14 +166,14 @@ object PlaylistParser {
                 if (m.matches()) {
                     val attrs = m.group(1) ?: ""
                     pendingName = m.group(2) ?: ""
-                    pendingGroup = extractAttr(attrs, "group-title")
-                    pendingLogo = extractAttr(attrs, "tvg-logo")
-                    pendingTvgId = extractAttr(attrs, "tvg-id")
+                    pendingGroup = extractAttr(attrs, GROUP_PATTERN)
+                    pendingLogo = extractAttr(attrs, LOGO_PATTERN)
+                    pendingTvgId = extractAttr(attrs, TVG_ID_PATTERN)
                 }
             } else if (!line.startsWith("#")) {
-                // 频道流地址：收集到当前频道的线路列表（支持连续多个URL）
+                // 频道流地址：收集到当前频道的线路列表（支持连续多个URL），LinkedHashSet 自动去重
                 if (pendingName.isNotEmpty() && line.startsWith("http")) {
-                    if (!pendingUrls.contains(line)) pendingUrls.add(line)
+                    pendingUrls.add(line)
                 }
             }
             // 其他 # 开头的行（#EXTM3U / #EXTVLCOPT 等）直接忽略
@@ -187,29 +193,29 @@ object PlaylistParser {
      */
     private fun mergeChannels(raw: List<Channel>): List<Channel> {
         if (raw.isEmpty()) return raw
-        val urlsByKey = LinkedHashMap<String, MutableList<String>>()
-        val groupsByKey = LinkedHashMap<String, MutableList<String>>()
+        // 用 LinkedHashSet 去重：旧实现 List.contains 在频道多时是 O(n²)
+        val urlsByKey = LinkedHashMap<String, LinkedHashSet<String>>()
+        val groupsByKey = LinkedHashMap<String, LinkedHashSet<String>>()
         val metaByKey = LinkedHashMap<String, Channel>()
 
         for (c in raw) {
             val key = normalizeName(c.name)
             if (key.isEmpty()) continue
-            val urls = urlsByKey.getOrPut(key) { ArrayList() }
+            val urls = urlsByKey.getOrPut(key) { LinkedHashSet() }
             // 关键修复：合并时要把 c.sources（多线路）全部收集，不能只取 c.url
             val srcList = if (c.sources.isEmpty()) listOf(c.url) else c.sources
-            for (s in srcList) {
-                if (!urls.contains(s)) urls.add(s)
-            }
-            val groups = groupsByKey.getOrPut(key) { ArrayList() }
+            urls.addAll(srcList)
+            val groups = groupsByKey.getOrPut(key) { LinkedHashSet() }
             for (g in c.groups) {
-                if (g.isNotEmpty() && !groups.contains(g)) groups.add(g)
+                if (g.isNotEmpty()) groups.add(g)
             }
             if (!metaByKey.containsKey(key)) metaByKey[key] = c
         }
 
         val out = ArrayList<Channel>(urlsByKey.size)
-        for ((key, urls) in urlsByKey) {
-            if (urls.isEmpty()) continue
+        for ((key, urlSet) in urlsByKey) {
+            if (urlSet.isEmpty()) continue
+            val urls = urlSet.toList()
             val base = metaByKey[key] ?: continue
             val groups = groupsByKey[key]?.toList().orEmpty()
             val primaryGroup = groups.firstOrNull() ?: base.group
@@ -254,8 +260,7 @@ object PlaylistParser {
         return sb.toString()
     }
 
-    private fun extractAttr(attrText: String, key: String): String {
-        val pattern = Pattern.compile("$key\\s*=\\s*\"([^\"]*)\"")
+    private fun extractAttr(attrText: String, pattern: Pattern): String {
         val m = pattern.matcher(attrText)
         return if (m.find()) m.group(1) else ""
     }

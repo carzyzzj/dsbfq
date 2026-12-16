@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import coil.load
 import com.cyj265.iptvplayer.R
@@ -22,6 +23,9 @@ private val NON_WORD_REGEX = Regex("[^\\w\\u4e00-\\u9fa5]")
  * 双栏模式（showGroupHeaders=false）：左侧已有独立分组列表，右侧只显示纯频道列表，
  *   每项带全局序号，适合 OK 唤出的左分组右频道双栏布局。
  * 单栏模式（showGroupHeaders=true）：分组头 + 频道项混合在一个列表里，分组可折叠。
+ *
+ * 刷新策略：行列表变化走 DiffUtil 精准更新；选中态 / 收藏 / EPG 只通知真正变化的行，
+ * 不再整表 notifyDataSetChanged（上千个频道时每次整表重建会明显卡顿、丢焦点动画）。
  */
 class ChannelAdapter(
     private val onChannelClick: (Channel) -> Unit,
@@ -46,6 +50,7 @@ class ChannelAdapter(
     /** 双栏模式：false=纯频道列表（带序号），true=分组头+频道混合列表 */
     var showGroupHeaders = true
         set(value) {
+            if (field == value) return
             field = value
             rebuild()
         }
@@ -57,23 +62,26 @@ class ChannelAdapter(
     var epgNow: Map<String, String> = emptyMap()
         set(value) {
             if (field == value) return
+            val old = field
             field = value
-            if (itemCount > 0) notifyItemRangeChanged(0, itemCount)
+            notifyTextChanged(old, value)
         }
 
     /** 下一个 EPG 节目文本：channelId -> "◷ xxx [HH:mm-HH:mm]"（用于频道项第三行） */
     var epgNext: Map<String, String> = emptyMap()
         set(value) {
             if (field == value) return
+            val old = field
             field = value
-            if (itemCount > 0) notifyItemRangeChanged(0, itemCount)
+            notifyTextChanged(old, value)
         }
 
     var favorites: Set<String> = emptySet()
         set(value) {
             if (field == value) return
+            val old = field
             field = value
-            if (itemCount > 0) notifyItemRangeChanged(0, itemCount)
+            notifyFavoriteChanged(old, value)
         }
     private var selectedChannelId: String? = null
 
@@ -105,7 +113,9 @@ class ChannelAdapter(
         rebuild()
     }
 
+    /** 按当前分组 / 折叠状态生成行列表，并用 DiffUtil 把差异派发给 RecyclerView。 */
     private fun rebuild() {
+        val old = ArrayList(rows)
         rows.clear()
         if (!showGroupHeaders) {
             // 双栏模式：纯频道列表，带全局序号
@@ -134,14 +144,66 @@ class ChannelAdapter(
                 }
             }
         }
-        notifyDataSetChanged()
+        val diff = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
+            override fun getOldListSize(): Int = old.size
+            override fun getNewListSize(): Int = rows.size
+            override fun areItemsTheSame(oldPos: Int, newPos: Int): Boolean {
+                val a = old[oldPos]
+                val b = rows[newPos]
+                if (a.isHeader != b.isHeader) return false
+                return if (a.isHeader) a.group == b.group else a.channel?.id == b.channel?.id
+            }
+            override fun areContentsTheSame(oldPos: Int, newPos: Int): Boolean = old[oldPos] == rows[newPos]
+        }, false)
+        diff.dispatchUpdatesTo(this)
+    }
+
+    /** 把一批「发生变化」的标记按连续区间合并通知，避免上千次 notifyItemChanged。 */
+    private fun dispatchChangedFlags(flags: BooleanArray) {
+        var i = 0
+        val n = flags.size
+        while (i < n) {
+            if (!flags[i]) { i++; continue }
+            var j = i
+            while (j + 1 < n && flags[j + 1]) j++
+            notifyItemRangeChanged(i, j - i + 1)
+            i = j + 1
+        }
+    }
+
+    private fun notifyTextChanged(old: Map<String, String>, new: Map<String, String>) {
+        if (rows.isEmpty()) return
+        val flags = BooleanArray(rows.size)
+        var any = false
+        for (i in rows.indices) {
+            val ch = rows[i].channel ?: continue
+            if (old[ch.id] != new[ch.id]) { flags[i] = true; any = true }
+        }
+        if (any) dispatchChangedFlags(flags)
+    }
+
+    private fun notifyFavoriteChanged(old: Set<String>, new: Set<String>) {
+        if (rows.isEmpty()) return
+        val flags = BooleanArray(rows.size)
+        var any = false
+        for (i in rows.indices) {
+            val ch = rows[i].channel ?: continue
+            val was = old.contains(ch.id) || old.contains(ch.url)
+            val now = new.contains(ch.id) || new.contains(ch.url)
+            if (was != now) { flags[i] = true; any = true }
+        }
+        if (any) dispatchChangedFlags(flags)
     }
 
     fun setSelected(channelId: String?) {
         if (selectedChannelId == channelId) return
+        val oldId = selectedChannelId
         selectedChannelId = channelId
-        // 选中态只影响文字颜色，用范围刷新替代全量
-        if (itemCount > 0) notifyItemRangeChanged(0, itemCount)
+        // 选中态只影响两项：旧选中行、新选中行
+        val oldPos = if (oldId != null) positionOfChannel(oldId) else -1
+        val newPos = if (channelId != null) positionOfChannel(channelId) else -1
+        if (oldPos >= 0) notifyItemChanged(oldPos)
+        if (newPos >= 0 && newPos != oldPos) notifyItemChanged(newPos)
     }
 
     /** 双栏模式下按全局显示顺序查找频道所在行位置；找不到返回 -1。 */

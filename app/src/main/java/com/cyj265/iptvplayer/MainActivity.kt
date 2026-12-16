@@ -94,6 +94,16 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
     private var isTouchMode = false
 
     private var allChannels: List<Channel> = emptyList()
+        set(value) {
+            field = value
+            // 频道名小写缓存：搜索时不再对全部频道逐个 lowercase
+            val m = HashMap<String, String>(value.size * 2)
+            for (c in value) m[c.id] = c.name.lowercase()
+            channelNameLower = m
+        }
+
+    /** channelId -> 小写频道名，随 allChannels 赋值同步重建 */
+    private var channelNameLower: Map<String, String> = emptyMap()
     private lateinit var groupAdapter: GroupAdapter
     private var currentGroup: String? = null  // null = 全部频道
     /** 分组选中后待定位的频道行位置（右键进频道列表时使用） */
@@ -328,29 +338,33 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             try {
                 val showClock = repository.showClock
                 val showSpeed = repository.showSpeed
-                // 时间 / 网速分两个控件，同一行平行显示
-                binding.tvClock.text =
-                    if (showClock) clockFormat.get()!!.format(Date()) else ""
+                // 时间 / 网速分两个控件，同一行平行显示；文本没变就不写 TextView，避免每秒触发重排
+                val clockText = if (showClock) clockFormat.get()!!.format(Date()) else ""
+                if (binding.tvClock.text?.toString() != clockText) binding.tvClock.text = clockText
                 binding.tvClock.visibility = if (showClock) View.VISIBLE else View.GONE
                 if (showSpeed) {
                     val bps = netSpeed.sample()
-                    binding.tvSpeed.text =
+                    val speedText =
                         if (bps > 0) com.cyj265.iptvplayer.data.NetSpeedMonitor.format(bps)
                         else {
                             // TrafficStats 不可用时退回播放码率估算
                             val kbps = playback.bandwidthKbps()
                             if (kbps > 0) String.format(Locale.US, "%.1f Mbps", kbps / 1000.0) else "0 KB/s"
                         }
+                    if (binding.tvSpeed.text?.toString() != speedText) binding.tvSpeed.text = speedText
                     binding.tvSpeed.visibility = View.VISIBLE
                 } else {
-                    binding.tvSpeed.text = ""
+                    if (binding.tvSpeed.text?.isNotEmpty() == true) binding.tvSpeed.text = ""
                     binding.tvSpeed.visibility = View.GONE
                 }
                 binding.statusOverlay.visibility =
                     if (showClock || showSpeed) View.VISIBLE else View.GONE
                 clockTick++
-                // 每秒更新 EPG 进度条（只更新进度，不更新文字）
-                updateEpgProgressOnly()
+                // 只在有节目单时才做每秒的 EPG 更新（进度条 + 每 30 秒刷新一次「剩余 X 分钟」）
+                if (epgPrograms.isNotEmpty()) {
+                    updateEpgProgressOnly()
+                    if (clockTick % 30 == 0) updateNowPlaying()
+                }
                 if (clockTick % 300 == 0 && epgPrograms.isNotEmpty()) {
                     adapter.epgNow = buildEpgNowMap()
                     adapter.epgNext = buildEpgNextMap()
@@ -3620,25 +3634,31 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
 
     private fun applyFilter() {
         try {
-            val query = binding.searchInput.text.toString().trim().lowercase(Locale.getDefault())
+            val query = binding.searchInput.text.toString().trim().lowercase()
             val hidden = repository.hiddenChannels
             val hiddenGroups = repository.hiddenGroups
             val order = repository.channelOrder
             val orderIndex = HashMap<String, Int>(order.size)
-            order.forEachIndexed { i, id -> if (!orderIndex.containsKey(id)) orderIndex[id] = i }
+            for (i in order.indices) {
+                val id = order[i]
+                if (!orderIndex.containsKey(id)) orderIndex[id] = i
+            }
+            val lowerNames = channelNameLower
+            val hasOrder = orderIndex.isNotEmpty()
             val filtered = allChannels.filter { ch ->
-                val matchQuery = query.isEmpty() || ch.name.lowercase(Locale.getDefault()).contains(query)
+                val matchQuery = query.isEmpty() || (lowerNames[ch.id] ?: ch.name.lowercase()).contains(query)
                 val matchFav = !showFavoritesOnly || isFavoriteChannel(ch)
                 val matchGroup = currentGroup == null || ch.groups.contains(currentGroup)
                 // 频道所属分组全部被隐藏时，在「全部」里也一并隐藏
                 val groupHidden = ch.groups.isNotEmpty() && ch.groups.all { hiddenGroups.contains(it) }
                 matchQuery && matchFav && matchGroup && !hidden.contains(ch.id) && !groupHidden
-            }.sortedWith(Comparator { a, b ->
-                // 仅按用户自定义顺序排列；收藏不再改变频道在列表中的位置
-                val oa = orderIndex[a.id] ?: Int.MAX_VALUE
-                val ob = orderIndex[b.id] ?: Int.MAX_VALUE
-                oa.compareTo(ob)
-            })
+            }.let { list ->
+                // 仅按用户自定义顺序排列；收藏不再改变频道在列表中的位置。没有自定义顺序就不用排序
+                if (!hasOrder) list
+                else list.sortedWith { a, b ->
+                    Integer.compare(orderIndex[a.id] ?: Int.MAX_VALUE, orderIndex[b.id] ?: Int.MAX_VALUE)
+                }
+            }
             adapter.submitChannels(filtered)
             adapter.setSelected(currentChannel?.id)
             // 计数按当前筛选结果走，切分组/搜索/只看收藏时数字才对得上
@@ -4313,7 +4333,7 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                 return
             }
             binding.tvChannelName.maxLines = 1
-            binding.tvChannelName.text = ch.name
+            if (binding.tvChannelName.text?.toString() != ch.name) binding.tvChannelName.text = ch.name
 
             val programs = epgPrograms[ch.id] ?: emptyList()
             val now = System.currentTimeMillis()
@@ -4321,7 +4341,9 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             if (current != null) {
                 val remainingMin = ((current.end - now) / 60000).toInt()
                 val remainingStr = if (remainingMin > 0) "剩余 ${remainingMin} 分钟" else "即将结束"
-                binding.tvEpgNow.text = "▶ ${current.title}  ·  $remainingStr"
+                val epgText = "▶ ${current.title}  ·  $remainingStr"
+                // 文本没变就不重设：tvEpgNow 是跑马灯，setText 会让滚动从头开始
+                if (binding.tvEpgNow.text?.toString() != epgText) binding.tvEpgNow.text = epgText
                 binding.tvEpgNow.isSelected = true
                 // 进度条
                 val duration = current.end - current.start
