@@ -170,7 +170,10 @@ dependencies {
     // FFmpeg 软件音频解码（NextLib 预编译 AAR，与 media3 1.11.1 匹配）：
     // 覆盖国内 IPTV TS 常见的 MP2（ExoPlayer 以 audio/mpeg 上报）以及 AC3/E-AC3/AAC/Opus 等。
     // 音频渲染器中 FFmpeg 置于系统 MediaCodec 之前优先选用；FFmpeg 不支持的格式自动回退系统。
-    implementation("io.github.anilbeesetti:nextlib-media3ext:1.11.1-0.19.0")
+    // 直接以本地 AAR 引入（app/libs），避免 CI 从 Maven Central 拉取大构件时被 429 限流。
+    implementation(fileTree("libs") { include("*.aar") })
+    // 本地 AAR 不传递 POM 依赖，显式补上其注解依赖（编译期需要）
+    implementation("com.google.errorprone:error_prone_annotations:2.51.0")
 
     // 扫码局域网管理：轻量 HTTP 服务 + 二维码编码（体积小，无额外权限）
     implementation("org.nanohttpd:nanohttpd:2.3.1")
