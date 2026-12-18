@@ -2605,6 +2605,8 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             setPadding(0, (6 * density).toInt(), 0, (6 * density).toInt())
         }
         val rowHeight = (52 * density).toInt()
+        // 弹窗引用：点选备份或跳转系统选择器后立即关闭，避免恢复完成后选择弹窗残留在屏幕上
+        var pickerDialog: android.app.Dialog? = null
         val rows = files.mapIndexed { i, f ->
             TextView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, rowHeight)
@@ -2616,7 +2618,10 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                 isClickable = true
                 setBackgroundResource(R.drawable.bg_dialog_item)
                 setTextColor(ContextCompat.getColorStateList(this@MainActivity, R.color.dialog_item_text))
-                setOnClickListener { restoreFromFile(f) }
+                setOnClickListener {
+                    pickerDialog?.dismiss()
+                    restoreFromFile(f)
+                }
             }.also { listLayout.addView(it) }
         }
         val scroll = ScrollView(this).apply {
@@ -2633,10 +2638,12 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             .setTitle("选择要恢复的备份")
             .setView(scroll)
             .setNeutralButton("从其他位置选择") { _, _ ->
+                pickerDialog?.dismiss()
                 openSystemRestorePicker("此设备没有可用的文件选择器")
             }
             .setNegativeButton("取消", null)
             .create()
+        pickerDialog = dialog
         dialog.setOnShowListener { rows.firstOrNull()?.requestFocus() }
         dialog.show()
     }
@@ -4509,8 +4516,9 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                     // 由 onKeyUp 结合定时器判定——因为面板内的 OK 被这里消费，
                     // RecyclerView item 的 setOnLongClickListener 永远收不到事件。
                     if (binding.channelList.hasFocus()) {
-                        // 系统已标记长按（部分遥控器 / adb --longpress）或重复事件：直接隐藏
-                        if (event.isLongPress || event.repeatCount > 0) {
+                        // 系统已标记长按（部分遥控器 / adb --longpress）或重复事件：直接弹出菜单。
+                        // 长按期间系统会连发重复事件，用 longPressHideFired 去重，避免叠出多个菜单。
+                        if ((event.isLongPress || event.repeatCount > 0) && !longPressHideFired) {
                             longPressHideFired = true
                             longPressHandler.removeCallbacks(longPressHideRunnable)
                             lastFocusedChannel?.let { showChannelMenu(it) }
