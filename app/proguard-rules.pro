@@ -33,6 +33,10 @@
 -keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
 -dontwarn kotlinx.coroutines.**
 
+# ===== NextLib FFmpeg 音频扩展（JNI 回调 + 反射）=====
+-keep class io.github.anilbeesetti.nextlib.** { *; }
+-dontwarn io.github.anilbeesetti.nextlib.**
+
 # ===== 应用自身类 =====
 # 只保留需要按名字从外部加载的入口；其余业务类允许混淆（原先是全量 keep，等于关掉混淆）
 -keep class com.cyj265.iptvplayer.App { *; }

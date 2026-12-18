@@ -18,6 +18,9 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
+import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
@@ -29,6 +32,8 @@ import androidx.media3.exoplayer.upstream.BandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegAudioRenderer
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegLibrary
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -387,7 +392,7 @@ class PlaybackManager(
         // 某些第三方改包或定制 ROM 会自行注入 ffmpeg 软解扩展，其编译版本常与主库
         // 不一致，反射加载后会在轨道选择阶段抛 NoSuchMethodError / ClassNotFoundException。
         // 1.11.1 默认即为 OFF，这里固化该行为，避免升级内核后默认值变化。
-        val renderersFactory = DefaultRenderersFactory(context)
+        val renderersFactory = FfmpegAudioRenderersFactory(context)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
         // 重要：不强制禁用异步 MediaCodec 队列。
         // 斐讯 T1（S912/Android 7）上影视仓 EXO 硬解 4K HEVC 都能流畅，
@@ -466,6 +471,57 @@ class PlaybackManager(
             return all.filter { it.softwareOnly }
         }
     }
+
+    /**
+     * 音频渲染器工厂：在系统 MediaCodec 音频渲染器之前插入 NextLib FFmpeg 软解音频渲染器。
+     * 视频解码链路完全保持原样，不影响硬解/软解策略与 4K 表现。
+     *
+     * 为什么音频要 FFmpeg 优先：国内 IPTV TS 直播源大量使用 MP2（MPEG-1 Layer II），
+     * 另有 AC3/E-AC3/DTS 等编码，手机/电视盒子的系统 MediaCodec 往往没有对应解码器；
+     * 即便系统 MP3 解码器“声称”支持 audio/mpeg，也可能在解码 MP2 时丢帧/静默，
+     * 表现为“有画面没声音”。FFmpeg 内置这些解码器；对不支持的格式它会返回不支持，
+     * ExoPlayer 随即回退到系统渲染器，互不影响。
+     */
+    private class FfmpegAudioRenderersFactory(context: Context) : DefaultRenderersFactory(context) {
+        init {
+            // 一次性诊断：确认 FFmpeg 对常见 IPTV 音频编码的支持情况（便于排查“有画无声”）
+            listOf(
+                "audio/mpeg", "audio/mp2", "audio/mp3", "audio/ac3", "audio/eac3",
+                "audio/dts", "audio/mp4a-latm", "audio/opus", "audio/vorbis", "audio/flac"
+            ).forEach { mime ->
+                android.util.Log.i("FfmpegAudioFactory", "supportsFormat($mime)=${FfmpegLibrary.supportsFormat(mime)}")
+            }
+        }
+
+        override fun buildAudioRenderers(
+            context: Context,
+            extensionRendererMode: Int,
+            mediaCodecSelector: MediaCodecSelector,
+            enableDecoderFallback: Boolean,
+            audioSink: AudioSink,
+            eventHandler: Handler,
+            eventListener: AudioRendererEventListener,
+            out: ArrayList<Renderer>
+        ) {
+            super.buildAudioRenderers(
+                context, extensionRendererMode, mediaCodecSelector,
+                enableDecoderFallback, audioSink, eventHandler, eventListener, out
+            )
+            try {
+                val ffmpegRenderer = FfmpegAudioRenderer(eventHandler, eventListener, audioSink)
+                // 插到最前：同一格式有多个渲染器都支持时，ExoPlayer 选数组中最靠前的
+                out.add(0, ffmpegRenderer)
+                android.util.Log.i(
+                    "FfmpegAudioFactory",
+                    "FFmpeg audio renderer preferred, nativeAvailable=${FfmpegLibrary.isAvailable()}"
+                )
+            } catch (t: Throwable) {
+                // 原生库加载/实例化失败时降级为纯系统音频，不影响视频播放
+                android.util.Log.w("FfmpegAudioFactory", "FFmpeg audio renderer unavailable, fallback to system", t)
+            }
+        }
+    }
+
     /** 画面比例：fit / fill / zoom / 16:9 / 4:3 */
     fun setAspectRatio(mode: String) {
         val pv = playerView ?: return
@@ -685,6 +741,12 @@ class PlaybackManager(
                     .append(" ").append(vf.width).append("x").append(vf.height)
                     .append(" fps=").append(vf.frameRate).append("\n")
             }
+            val af = p.audioFormat
+            if (af != null) {
+                sb.append("[Audio] mime=").append(af.sampleMimeType)
+                    .append(" ").append(af.channelCount).append("ch ")
+                    .append(af.sampleRate).append("Hz\n")
+            }
             sb.append("[Action] ").append(if (stallRecoveryCount < stallMaxRecovery) "retry current source" else "switch line")
                 .append("\n========== 结束 ==========\n")
             val logFile = File(context.filesDir, "app.log")
@@ -858,6 +920,12 @@ class PlaybackManager(
                             .append(" ").append(vf.width).append("x").append(vf.height)
                             .append(" fps=").append(vf.frameRate)
                             .append("\n")
+                    }
+                    val af = p.audioFormat
+                    if (af != null) {
+                        sb.append("[Audio] mime=").append(af.sampleMimeType)
+                            .append(" ").append(af.channelCount).append("ch ")
+                            .append(af.sampleRate).append("Hz\n")
                     }
                 }
             } catch (ignored: Exception) {}

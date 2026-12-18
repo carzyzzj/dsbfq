@@ -15,7 +15,13 @@ android {
         // 同一版本号下每次构建各有独立 versionCode，系统安装器不会因「版本未变」
         // 拒绝覆盖；BUILD_NUMBER 取同一个值，两处不会出现两套版本号。
         versionCode = System.getenv("RUN_NUMBER")?.toIntOrNull() ?: 1039
-        versionName = "1.19.7"
+        versionName = "1.19.8"
+
+        // 仅打包目标 ABI：arm64/armv7 覆盖电视盒子与手机，x86_64 供模拟器测试；
+        // 去掉 32 位 x86 以减小 APK（FFmpeg 原生库体积较大）。
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
 
         // 电视版 / 手机版共用一个代码库，靠 flavor 区分包名、应用名与屏幕方向
         manifestPlaceholders["appOrientation"] = "landscape"
@@ -119,6 +125,21 @@ android {
         buildConfig = true
     }
 
+    // 新增 FFmpeg 扩展后，其传递依赖（kotlin-stdlib / error_prone_annotations 等）
+    // 携带重复的 OSGI/META-INF 元数据，Android 打包时去重；这些文件运行时不需要。
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/versions/9/OSGI-INF/MANIFEST.MF",
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE",
+                "META-INF/LICENSE.txt",
+                "META-INF/NOTICE",
+                "META-INF/NOTICE.txt"
+            )
+        }
+    }
+
 }
 
 dependencies {
@@ -146,6 +167,10 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
     implementation("androidx.media3:media3-ui:1.11.1")
+    // FFmpeg 软件音频解码（NextLib 预编译 AAR，与 media3 1.11.1 匹配）：
+    // 覆盖国内 IPTV TS 常见的 MP2（ExoPlayer 以 audio/mpeg 上报）以及 AC3/E-AC3/AAC/Opus 等。
+    // 音频渲染器中 FFmpeg 置于系统 MediaCodec 之前优先选用；FFmpeg 不支持的格式自动回退系统。
+    implementation("io.github.anilbeesetti:nextlib-media3ext:1.11.1-0.19.0")
 
     // 扫码局域网管理：轻量 HTTP 服务 + 二维码编码（体积小，无额外权限）
     implementation("org.nanohttpd:nanohttpd:2.3.1")
