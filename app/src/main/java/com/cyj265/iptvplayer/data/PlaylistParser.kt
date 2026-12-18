@@ -20,6 +20,23 @@ object PlaylistParser {
     private val TVG_ID_PATTERN = Pattern.compile("tvg-id\\s*=\\s*\"([^\"]*)\"")
 
     /**
+     * 多线路后缀：源里常见 "CCTV1 线路2"、"CCTV1(线路3)"、"CCTV1【线路4】" 等写法，
+     * 这些条目本质是同一频道的不同播放线路，合并时先把后缀去掉再做名称归一化。
+     */
+    private val LINE_SUFFIX_PATTERN = Pattern.compile(
+        """[\s\-_·・]*[(\[【]?\s*线路\s*[0-9０-９一二三四五六七八九十]+\s*[)\]】]?\s*$"""
+    )
+
+    /**
+     * 分隔符+序号后缀：如 "咪咕直播4K-1"、"频道_2"、"CCTV-1"。
+     * 要求序号前必须有空格/横杠/下划线等分隔符，避免误删 "CCTV1"、"CETV1"、"TV4"
+     * 这类数字本身就是频道名一部分的情况。
+     */
+    private val SEP_INDEX_SUFFIX_PATTERN = Pattern.compile(
+        """[\s\-_·・]+[(\[【]?[0-9０-９]{1,2}[)\]】]?\s*$"""
+    )
+
+    /**
      * 从 M3U 内容中提取 #EXTM3U 头部的 url-tvg="..." 属性（EPG 节目单地址）。
      * 支持多个 url-tvg（空格分隔）；返回去重后的地址列表，找不到返回空列表。
      */
@@ -197,9 +214,10 @@ object PlaylistParser {
         val urlsByKey = LinkedHashMap<String, LinkedHashSet<String>>()
         val groupsByKey = LinkedHashMap<String, LinkedHashSet<String>>()
         val metaByKey = LinkedHashMap<String, Channel>()
+        val displayNameByKey = LinkedHashMap<String, String>()
 
         for (c in raw) {
-            val key = normalizeName(c.name)
+            val key = mergeKey(c.name)
             if (key.isEmpty()) continue
             val urls = urlsByKey.getOrPut(key) { LinkedHashSet() }
             // 关键修复：合并时要把 c.sources（多线路）全部收集，不能只取 c.url
@@ -209,7 +227,17 @@ object PlaylistParser {
             for (g in c.groups) {
                 if (g.isNotEmpty()) groups.add(g)
             }
-            if (!metaByKey.containsKey(key)) metaByKey[key] = c
+            // 元数据（logo/tvgId/展示名）优先取不带“线路N”后缀的主条目，
+            // 避免源把“线路2”排在最前时，频道名/图标/EPG id 都退化成线路条目。
+            val isLineVariant = normalizeName(c.name) != key
+            val prevMeta = metaByKey[key]
+            if (prevMeta == null) {
+                metaByKey[key] = c
+                displayNameByKey[key] = c.name.trim()
+            } else if (normalizeName(prevMeta.name) != key && !isLineVariant) {
+                metaByKey[key] = c
+                displayNameByKey[key] = c.name.trim()
+            }
         }
 
         val out = ArrayList<Channel>(urlsByKey.size)
@@ -224,7 +252,7 @@ object PlaylistParser {
             out.add(
                 Channel(
                     id = stableId,
-                    name = base.name.trim(),
+                    name = (displayNameByKey[key] ?: base.name).trim(),
                     url = urls[0],
                     group = primaryGroup,
                     logo = base.logo,
@@ -235,6 +263,17 @@ object PlaylistParser {
             )
         }
         return out
+    }
+
+    /**
+     * 合并用的频道键：先剥掉「线路N」「-N」等多线路后缀，再做 [normalizeName]。
+     * 这样 "CCTV1"、"CCTV1 线路2"、"CCTV1 线路3" 会得到同一个键，被合并成一个多线路频道。
+     */
+    fun mergeKey(name: String): String {
+        var base = name.trim()
+        base = LINE_SUFFIX_PATTERN.matcher(base).replaceAll("")
+        base = SEP_INDEX_SUFFIX_PATTERN.matcher(base).replaceAll("")
+        return normalizeName(base)
     }
 
     /**
