@@ -15,7 +15,7 @@ android {
         // 同一版本号下每次构建各有独立 versionCode，系统安装器不会因「版本未变」
         // 拒绝覆盖；BUILD_NUMBER 取同一个值，两处不会出现两套版本号。
         versionCode = System.getenv("RUN_NUMBER")?.toIntOrNull() ?: 1039
-        versionName = "1.19.5"
+        versionName = "1.19.6"
 
         // 电视版 / 手机版共用一个代码库，靠 flavor 区分包名、应用名与屏幕方向
         manifestPlaceholders["appOrientation"] = "landscape"

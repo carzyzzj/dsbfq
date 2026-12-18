@@ -518,6 +518,10 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
                 if (isTouchMode) {
                     currentGroup = group
                     rememberLastGroup(group ?: "")
+                    // 触摸点击不会触发焦点回调，需手动更新左侧蓝色选中高亮
+                    groupAdapter.setSelected(group)
+                    // 点分组即退出搜索态：搜索词仍在时结果是全局的，会与左侧分组高亮不一致
+                    if (binding.searchInput.text.isNotEmpty()) binding.searchInput.setText("")
                     applyFilter()
                 } else {
                     binding.channelList.requestFocus()
@@ -3491,7 +3495,11 @@ class MainActivity : AppCompatActivity(), PlaybackManager.Listener {
             val filtered = allChannels.filter { ch ->
                 val matchQuery = query.isEmpty() || (lowerNames[ch.id] ?: ch.name.lowercase()).contains(query)
                 val matchFav = !showFavoritesOnly || isFavoriteChannel(ch)
-                val matchGroup = currentGroup == null || ch.groups.contains(currentGroup)
+                // 搜索时跨全部分组匹配（query 非空即放行分组条件）：否则在「体育」分组里
+                // 搜 CCTV 只会看到 CCTV5/5+，搜不到「央视」分组里的 CCTV1~17。
+                // 无搜索词时才按当前分组过滤。
+                val matchGroup = query.isNotEmpty() ||
+                    currentGroup == null || ch.groups.contains(currentGroup)
                 // 频道所属分组全部被隐藏时，在「全部」里也一并隐藏
                 val groupHidden = ch.groups.isNotEmpty() && ch.groups.all { hiddenGroups.contains(it) }
                 matchQuery && matchFav && matchGroup && !hidden.contains(ch.id) && !groupHidden
